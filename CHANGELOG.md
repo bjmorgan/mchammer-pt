@@ -16,9 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A checkpoint identifies its cluster expansion by the non-zero terms only, so
-  a run with zero-parameter terms in its expansion can be resumed. Existing
-  checkpoints are still accepted, and a resumed run keeps the identity stored
-  in the file it resumed from.
+  a run with zero-parameter terms in its expansion can be resumed. Resuming
+  accepts existing checkpoints, and a resumed run keeps the identity stored in
+  the file it resumed from. ``mchammer-pt-reassemble`` compares stored
+  identities directly, so a piece written by an earlier version's process pool
+  from an expansion with zero terms does not combine with a newly started run;
+  a run resumed from the earlier checkpoint keeps its identity and does combine
+  with it.
 
 ## [0.27.1] - 2026-06-22
 

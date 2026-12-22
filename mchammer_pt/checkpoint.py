@@ -61,9 +61,6 @@ def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
     the expansion it is given, in place. Hashing a pruned copy gives the
     same digest before and after that happens, and leaves the caller's
     object unchanged.
-
-    Computed once at orchestrator construction time and stored on the
-    orchestrator; every checkpoint write reuses the cached value.
     """
     pruned = ClusterExpansion(
         cluster_expansion.get_cluster_space_copy(),
