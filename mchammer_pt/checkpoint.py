@@ -12,9 +12,10 @@ groups: ``meta`` (run metadata as attrs; six shared keys —
 ``schema_version``, ``block_size``, ``random_seed``,
 ``ce_identity``, ``ensemble_cls_fqn``, ``ensemble_kwargs_hash`` —
 plus ladder-specific keys contributed by each orchestrator
-subclass via ``_checkpoint_meta()``: ``temperatures`` for canonical
-PT, ``windows`` + ``energy_spacing`` + ``flatness_mode`` +
-``merge_cadence`` + ``walkers_per_window`` for REWL);
+subclass via ``_checkpoint_meta()``: ``temperatures`` +
+``calculator_cls_fqn`` for canonical PT, ``windows`` +
+``energy_spacing`` + ``flatness_mode`` + ``merge_cadence`` +
+``walkers_per_window`` for REWL);
 ``exchanges`` (per-cycle history arrays); ``replicas`` (one opaque
 tarball per walker, the native mchammer ``BaseDataContainer``
 format — flat in window-major / walker-minor order, length
@@ -52,6 +53,7 @@ from icet import ClusterExpansion
 from mchammer.data_containers.base_data_container import BaseDataContainer
 
 from .history import ExchangeHistory, MetaValue
+from .parallel._imports import class_fqn
 
 
 def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
@@ -246,6 +248,36 @@ def _validate_kwargs_hash(
             UserWarning,
             stacklevel=3,
         )
+
+
+def _warn_if_calculator_differs(
+    path: Path | str,
+    meta: dict[str, MetaValue],
+    calculator_cls: type,
+    caller: str,
+) -> None:
+    """Warn when a resume uses another calculator than the checkpoint records.
+
+    The calculator does not define the physics, so resuming carries on.
+    A checkpoint that records no calculator gives no warning.
+
+    Args:
+        path: Checkpoint file, named in the warning.
+        meta: Checkpoint metadata, which may hold ``calculator_cls_fqn``.
+        calculator_cls: Calculator class supplied to the resume call.
+        caller: Name of the resume method, named in the warning.
+    """
+    saved = meta.get("calculator_cls_fqn")
+    supplied = class_fqn(calculator_cls)
+    if saved is None or saved == supplied:
+        return
+    warnings.warn(
+        f"{path}: the checkpoint was written with calculator_cls "
+        f"{saved!r}, but {caller} is using {supplied!r}. Pass "
+        f"calculator_cls= if this is not intended.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _read_replica_extra(path: Path | str) -> list[dict[str, Any]]:

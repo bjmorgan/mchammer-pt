@@ -26,6 +26,7 @@ from icet import ClusterExpansion
 from mchammer.calculators import (
     ClusterExpansionCalculator,
 )
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.data_containers.base_data_container import (
     BaseDataContainer,
 )
@@ -61,6 +62,9 @@ class Replica:
             (``structure``, ``calculator``, ``temperature``,
             ``random_seed``). Reserved names cannot appear here; see
             `__init__`.
+        calculator_cls: calculator class, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. Defaults to
+            icet's `ClusterExpansionCalculator`.
         cluster_expansion_path: path the cluster expansion was loaded
             from, if known. Accepts ``str`` or any
             ``os.PathLike[str]``; coerced to ``str`` for storage.
@@ -77,6 +81,7 @@ class Replica:
         *,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         cluster_expansion_path: str | os.PathLike[str] | None = None,
     ) -> None:
         self._temperature = float(temperature)
@@ -97,7 +102,7 @@ class Replica:
         # Copy atoms so the caller's object is not mutated by mchammer.
         # `ase.Atoms.copy` is untyped upstream, so annotate the target here.
         atoms_copy: Atoms = atoms.copy()  # type: ignore[no-untyped-call]
-        calculator = ClusterExpansionCalculator(atoms_copy, cluster_expansion)
+        calculator = calculator_cls(atoms_copy, cluster_expansion)
         # `CanonicalEnsemble.__init__` calls `random.seed(random_seed)` on
         # Python's global RNG. Save the caller's state first, snapshot the
         # seeded state for this replica, then restore the caller's state —
@@ -128,6 +133,7 @@ class Replica:
         random_seed: int,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         cluster_expansion_path: str | os.PathLike[str] | None = None,
         sites_by_species: list[dict[int, list[int]]] | None = None,
     ) -> Replica:
@@ -175,6 +181,9 @@ class Replica:
                 by the saved `random_state`.
             ensemble_cls: same class used at the original run.
             ensemble_kwargs: same kwargs used at the original run.
+            calculator_cls: calculator class; same semantics as
+                `Replica.__init__`. It need not be the one used at the
+                original run.
             cluster_expansion_path: optional path the CE was loaded
                 from; same semantics as `Replica.__init__`.
             sites_by_species: saved
@@ -192,6 +201,7 @@ class Replica:
             random_seed=random_seed,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
             cluster_expansion_path=cluster_expansion_path,
         )
         replica.restore_state(container, sites_by_species=sites_by_species)

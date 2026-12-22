@@ -33,7 +33,7 @@ from ..wl_coordinator import (
 )
 from ..wl_merge_diagnostics import MergeEvent
 from ..wl_replica import WangLandauReplica, WangLandauSlot
-from ._imports import _resolve_replicas
+from ._imports import _resolve_replicas, class_fqn
 
 if TYPE_CHECKING:
     from mchammer.data_containers.wang_landau_data_container import (
@@ -64,13 +64,17 @@ class SerialPool:
     @property
     def ensemble_cls_fqn(self) -> str:
         """Fully qualified name of the ensemble class used by replicas."""
-        cls = type(self._replicas[0].ensemble)
-        return f"{cls.__module__}.{cls.__qualname__}"
+        return class_fqn(type(self._replicas[0].ensemble))
 
     @property
     def ensemble_kwargs_hash(self) -> str:
         """Best-effort hash of ensemble kwargs. Sentinel for serial pools."""
         return ""
+
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully qualified name of the calculator class used by replicas."""
+        return class_fqn(type(self._replicas[0].ensemble.calculator))
 
     @property
     def temperatures(self) -> list[float]:
@@ -350,8 +354,7 @@ class SerialWangLandauPool:
     @property
     def ensemble_cls_fqn(self) -> str:
         """Fully qualified name of the ensemble class used by replicas."""
-        cls = type(self._replicas[0].ensemble)
-        return f"{cls.__module__}.{cls.__qualname__}"
+        return class_fqn(type(self._replicas[0].ensemble))
 
     @property
     def ensemble_kwargs_hash(self) -> str:

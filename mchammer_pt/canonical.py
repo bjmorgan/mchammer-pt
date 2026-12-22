@@ -11,6 +11,8 @@ from typing import Any
 import numpy as np
 from ase import Atoms
 from icet import ClusterExpansion
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.ensembles import CanonicalEnsemble
 
 from .base import BaseParallelTempering
@@ -19,9 +21,11 @@ from .checkpoint import (
     _compute_ensemble_kwargs_hash,
     _validate_ce_identity,
     _validate_kwargs_hash,
+    _warn_if_calculator_differs,
     _write_checkpoint,
 )
 from .history import ExchangeHistory, MetaValue
+from .parallel._imports import class_fqn
 from .parallel.backend import CanonicalPool
 from .parallel.processes import ProcessPool
 from .parallel.serial import SerialPool
@@ -74,6 +78,11 @@ class CanonicalParallelTempering(BaseParallelTempering):
             ``structure``, ``calculator``, ``temperature``, or
             ``random_seed`` (these are set by `Replica`). Rejected when
             ``pool`` is supplied directly.
+        calculator_cls: calculator class used by every replica when this
+            orchestrator constructs the default pool, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. Defaults to
+            icet's `ClusterExpansionCalculator`. Rejected when ``pool`` is
+            supplied directly.
     """
 
     def __init__(
@@ -88,6 +97,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
         *,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
     ) -> None:
         temperatures = [float(T) for T in temperatures]
         if len(temperatures) < 2:
@@ -132,14 +142,16 @@ class CanonicalParallelTempering(BaseParallelTempering):
         # a pool with the wrong ladder *because* they thought the
         # orchestrator would re-derive the ladder from ensemble_cls).
         if pool is not None and (
-            ensemble_cls is not CanonicalEnsemble or ensemble_kwargs
+            ensemble_cls is not CanonicalEnsemble
+            or ensemble_kwargs
+            or calculator_cls is not ClusterExpansionCalculator
         ):
             raise ValueError(
-                "ensemble_cls / ensemble_kwargs cannot be combined with an "
-                "explicit pool=; the pool already owns its replicas. Pass "
-                "these kwargs only when letting CanonicalParallelTempering "
-                "build the default SerialPool, or use process_pool(...) "
-                "which forwards them."
+                "ensemble_cls / ensemble_kwargs / calculator_cls cannot be "
+                "combined with an explicit pool=; the pool already owns its "
+                "replicas. Pass these kwargs only when letting "
+                "CanonicalParallelTempering build the default SerialPool, or "
+                "use process_pool(...) which forwards them."
             )
         if pool is None:
             replicas = [
@@ -150,6 +162,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                     random_seed=seed,
                     ensemble_cls=ensemble_cls,
                     ensemble_kwargs=ensemble_kwargs,
+                    calculator_cls=calculator_cls,
                 )
                 for a, T, seed in zip(
                     atoms_list, temperatures, replica_seeds, strict=True
@@ -207,6 +220,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
             pool.ensemble_kwargs_hash
             or _compute_ensemble_kwargs_hash(ensemble_kwargs)
         )
+        self._calculator_cls_fqn = pool.calculator_cls_fqn
 
     @property
     def temperatures(self) -> np.ndarray:
@@ -238,7 +252,10 @@ class CanonicalParallelTempering(BaseParallelTempering):
         return float((self._beta[i] - self._beta[j]) * (E_i - E_j))
 
     def _checkpoint_meta(self) -> dict[str, MetaValue]:
-        return {"temperatures": self._temperatures}
+        return {
+            "temperatures": self._temperatures,
+            "calculator_cls_fqn": self._calculator_cls_fqn,
+        }
 
     def run(self, n_cycles: int) -> ExchangeHistory:
         """Run `n_cycles` PT cycles, optionally writing an HDF5 bundle.
@@ -264,6 +281,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
         cluster_expansion: ClusterExpansion,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
     ) -> CanonicalParallelTempering:
         """Resume a previously-checkpointed canonical PT run.
@@ -307,6 +325,10 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 software environments where the pickle of identical move
                 objects differs; bit-identical continuation is not
                 guaranteed.
+            calculator_cls: calculator class for the resumed run; same
+                semantics as at original construction. It may differ from
+                the one the checkpoint records, which gives a
+                `UserWarning`.
 
         Raises:
             FileNotFoundError: ``path`` does not exist.
@@ -331,9 +353,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 f"checkpoints, resume with mchammer-pt 0.9.0 or earlier."
             )
         _validate_ce_identity(path, meta, cluster_expansion)
-        expected_ensemble_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        expected_ensemble_fqn = class_fqn(ensemble_cls)
         if meta["ensemble_cls_fqn"] != expected_ensemble_fqn:
             raise ValueError(
                 f"{path}: ensemble_cls FQN mismatch. Checkpoint has "
@@ -347,6 +367,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
             "resume",
             allow_mismatch=allow_kwargs_mismatch,
         )
+        _warn_if_calculator_differs(path, meta, calculator_cls, "resume")
 
         orchestrator_state = _read_orchestrator_state(path)
         replica_extras = _read_replica_extra(path)
@@ -377,6 +398,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 random_seed=seed,
                 ensemble_cls=ensemble_cls,
                 ensemble_kwargs=ensemble_kwargs,
+                calculator_cls=calculator_cls,
                 sites_by_species=extra["sites_by_species"],
             )
             for container, atoms, T, seed, extra in zip(
@@ -424,6 +446,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
         cluster_expansion: ClusterExpansion,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
     ) -> CanonicalParallelTempering:
         """Resume a checkpointed canonical PT run into a `ProcessPool`.
@@ -464,9 +487,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 f"checkpoints, resume with mchammer-pt 0.9.0 or earlier."
             )
         _validate_ce_identity(path, meta, cluster_expansion)
-        expected_ensemble_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        expected_ensemble_fqn = class_fqn(ensemble_cls)
         if meta["ensemble_cls_fqn"] != expected_ensemble_fqn:
             raise ValueError(
                 f"{path}: ensemble_cls FQN mismatch. Checkpoint has "
@@ -480,6 +501,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
             "resume_process_pool",
             allow_mismatch=allow_kwargs_mismatch,
         )
+        _warn_if_calculator_differs(path, meta, calculator_cls, "resume_process_pool")
 
         orchestrator_state = _read_orchestrator_state(path)
         replica_extras = _read_replica_extra(path)
@@ -503,6 +525,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
             random_seed=random_seed,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
         )
         # Once `process_pool` has spawned workers, any failure on the
         # rest of the resume path leaks them — the orchestrator is
@@ -550,6 +573,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
         *,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
     ) -> CanonicalParallelTempering:
         """Construct a process-parallel PT run in one call.
 
@@ -614,6 +638,11 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 include ``structure``, ``calculator``, ``temperature``, or
                 ``random_seed`` (these are set by `Replica`). All values must
                 be picklable for the spawn boundary.
+            calculator_cls: calculator class used by every worker's Replica,
+                constructed as
+                ``calculator_cls(structure, cluster_expansion)``. Defaults
+                to icet's `ClusterExpansionCalculator`. Spawn workers must be
+                able to re-import it, as for ``ensemble_cls``.
         """
         temperatures_list = [float(T) for T in temperatures]
         seed_sequence = np.random.SeedSequence(int(random_seed))
@@ -631,6 +660,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 seeds=replica_seeds,
                 ensemble_cls=ensemble_cls,
                 ensemble_kwargs=ensemble_kwargs,
+                calculator_cls=calculator_cls,
             )
         except BaseException:
             tmpdir.cleanup()

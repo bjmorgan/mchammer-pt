@@ -1,4 +1,4 @@
-"""Validation helpers for spawn-pool class and callable arguments.
+"""Naming and validation helpers for class and callable arguments.
 
 Spawn-mode workers re-import any class or callable argument by fully
 qualified name. Classes and callables defined inside a function or in
@@ -44,6 +44,18 @@ def _resolve_replicas(
                 f"replica index {i} out of range for pool of size {n_replicas}"
             )
     return list(dict.fromkeys(out))
+
+
+def class_fqn(cls: type) -> str:
+    """Return the fully qualified name of a class.
+
+    Args:
+        cls: the class to name.
+
+    Returns:
+        ``<module>.<qualified name>``.
+    """
+    return f"{cls.__module__}.{cls.__qualname__}"
 
 
 def _check_importable(obj: type | Callable[..., Any], *, kind: str) -> None:
