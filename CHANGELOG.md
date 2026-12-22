@@ -7,13 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.28.0] - 2026-12-23
-
 ### Added
 
-- ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
-  array-valued observable, as returned by ``reweight_observables``, into a
-  ``(n_T, *shape)`` canonical field map.
 - ``FastClusterExpansionCalculator`` gives the same energies as icet's
   ``ClusterExpansionCalculator`` from lookup tables, with faster energy changes,
   faster set-up and less memory.
@@ -32,6 +27,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A pool class of your own passed as ``pool=`` needs a ``calculator_cls_fqn``
   property giving the fully qualified name of its calculator class.
+
+### Fixed
+
+- Warnings about ensemble kwargs from ``measure_from_checkpoint`` and
+  ``measure_from_checkpoint_process_pool`` name that method and point at the
+  line that called it.
+
+## [0.28.0] - 2026-12-23
+
+### Added
+
+- ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
+  array-valued observable, as returned by ``reweight_observables``, into a
+  ``(n_T, *shape)`` canonical field map.
 
 ### Changed
 
