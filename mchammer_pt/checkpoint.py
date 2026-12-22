@@ -55,15 +55,32 @@ from .history import ExchangeHistory, MetaValue
 
 
 def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
-    """SHA-256 hex digest of an icet `ClusterExpansion`.
+    """Identity of a cluster expansion, determined by its non-zero terms.
+
+    icet's `ClusterExpansionCalculator` prunes zero-parameter terms from
+    the expansion it is given, in place. Hashing a pruned copy gives the
+    same digest before and after that happens, and leaves the caller's
+    object unchanged.
+
+    Computed once at orchestrator construction time and stored on the
+    orchestrator; every checkpoint write reuses the cached value.
+    """
+    pruned = ClusterExpansion(
+        cluster_expansion.get_cluster_space_copy(),
+        np.array(cluster_expansion.parameters),
+    )
+    pruned.prune()
+    return _hash_cluster_expansion(pruned)
+
+
+def _hash_cluster_expansion(cluster_expansion: ClusterExpansion) -> str:
+    """SHA-256 hex digest of an icet `ClusterExpansion` as it stands.
 
     Builds a stable canonical byte representation from public
     `ClusterExpansion` attributes — orbit topology and parameters
     via `to_dataframe().to_csv()`, plus chemistry, cutoffs, and the
     primitive structure (cell, atomic numbers, scaled positions,
-    PBC) — and hashes it. Computed once at orchestrator construction
-    time and stored on the orchestrator; every checkpoint write
-    reuses the cached value.
+    PBC) — and hashes it.
 
     Note: `ClusterExpansion.write` would have been a more direct
     serialiser to hash, but its `.ce` tar archive embeds an `mtime`
@@ -90,6 +107,39 @@ def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
         digest.update(len(chunk).to_bytes(8, "big"))
         digest.update(chunk)
     return digest.hexdigest()
+
+
+def _validate_ce_identity(
+    path: Path | str,
+    meta: dict[str, MetaValue],
+    cluster_expansion: ClusterExpansion,
+) -> None:
+    """Check a supplied cluster expansion against a checkpoint's identity.
+
+    A checkpoint may hold the identity of the non-zero terms
+    (`_compute_ce_identity`) or a hash of the expansion including its
+    zero terms (`_hash_cluster_expansion`); either is accepted.
+
+    Args:
+        path: Checkpoint file, named in the error message.
+        meta: Checkpoint metadata holding ``ce_identity``.
+        cluster_expansion: Expansion supplied to the resume call.
+
+    Raises:
+        ValueError: if neither hash matches the saved identity.
+    """
+    saved = meta["ce_identity"]
+    if saved == _compute_ce_identity(cluster_expansion):
+        return
+    if saved == _hash_cluster_expansion(cluster_expansion):
+        return
+    raise ValueError(
+        f"{path}: CE identity mismatch. The checkpoint was "
+        f"written against a different cluster_expansion than "
+        f"the one supplied. Use `pt.final_configurations()` "
+        f"plus a fresh orchestrator if you intend to continue "
+        f"under a different CE."
+    )
 
 
 def _compute_ensemble_kwargs_hash(

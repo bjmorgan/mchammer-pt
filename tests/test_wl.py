@@ -1070,6 +1070,72 @@ def test_wl_pt_resume_rejects_mismatched_ce(tmp_path):
         WangLandauParallelTempering.resume(cp, cluster_expansion=different_ce)
 
 
+def _zero_term_wl_ce():
+    """`make_wl_ce()` with the singlet parameter set to zero.
+
+    Returns a fresh object, since icet's calculator prunes the one it is given.
+    """
+    from icet import ClusterExpansion
+
+    ce = make_wl_ce()
+    parameters = np.array(ce.parameters)
+    parameters[1] = 0.0
+    return ClusterExpansion(ce.get_cluster_space_copy(), parameters)
+
+
+def _save_zero_term_wl_checkpoint(path):
+    """Run a short two-window serial REWL with a zero term and save it."""
+    from mchammer.calculators import ClusterExpansionCalculator
+
+    e0 = float(
+        ClusterExpansionCalculator(make_wl_atoms(), _zero_term_wl_ce())
+        .calculate_total(occupations=make_wl_atoms().numbers)
+    )
+    pt = WangLandauParallelTempering(
+        cluster_expansion=_zero_term_wl_ce(),
+        atoms=[make_wl_atoms(), make_wl_atoms()],
+        windows=[(None, e0 + 50.0), (e0 - 50.0, None)],
+        energy_spacing=0.1,
+        block_size=5,
+        random_seed=0,
+    )
+    pt.run(n_cycles=2)
+    pt.save_checkpoint(path)
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_wl_pt_run_with_a_zero_term_resumes(tmp_path, resume):
+    path = tmp_path / "wl.hdf5"
+    _save_zero_term_wl_checkpoint(path)
+    with getattr(WangLandauParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_wl_ce()
+    ) as resumed:
+        resumed.run(n_cycles=2)
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_wl_pt_unpruned_identity_is_accepted_and_kept(tmp_path, resume):
+    import h5py
+
+    from mchammer_pt.checkpoint import _hash_cluster_expansion
+    from mchammer_pt.history import read_hdf5
+
+    path = tmp_path / "wl.hdf5"
+    _save_zero_term_wl_checkpoint(path)
+    unpruned_hash = _hash_cluster_expansion(_zero_term_wl_ce())
+    with h5py.File(path, "r+") as f:
+        assert f["meta"].attrs["ce_identity"] != unpruned_hash
+        f["meta"].attrs["ce_identity"] = unpruned_hash
+
+    second_path = tmp_path / "second.hdf5"
+    with getattr(WangLandauParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_wl_ce()
+    ) as resumed:
+        resumed.run(n_cycles=2)
+        resumed.save_checkpoint(second_path)
+    assert read_hdf5(second_path)[2]["ce_identity"] == unpruned_hash
+
+
 def test_wl_pt_resume_rejects_mismatched_ensemble_cls(tmp_path):
     """Resume with a different `ensemble_cls` than was used to save fails."""
     from mchammer_pt.wl import WangLandauParallelTempering

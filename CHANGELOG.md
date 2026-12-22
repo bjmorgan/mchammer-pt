@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
+  array-valued observable, as returned by ``reweight_observables``, into a
+  ``(n_T, *shape)`` canonical field map.
+
+### Fixed
+
+- A checkpoint identifies its cluster expansion by the non-zero terms only, so
+  a run with zero-parameter terms in its expansion can be resumed. Existing
+  checkpoints are still accepted, and a resumed run keeps the identity stored
+  in the file it resumed from.
+
 ## [0.27.1] - 2026-06-22
 
 ### Changed

@@ -248,6 +248,72 @@ def _short_pt(toy_ce, toy_atoms, **overrides):
     )
 
 
+def _zero_term_ce(toy_cluster_space):
+    """A fresh expansion with one zero parameter.
+
+    icet's calculator prunes the object it is given, so each use needs its own.
+    """
+    from icet import ClusterExpansion
+
+    parameters = np.full(len(toy_cluster_space), 0.05)
+    parameters[1] = 0.0
+    return ClusterExpansion(toy_cluster_space, parameters)
+
+
+def test_ce_identity_is_the_same_before_and_after_pruning(toy_cluster_space):
+    from mchammer_pt.checkpoint import _compute_ce_identity
+
+    ce = _zero_term_ce(toy_cluster_space)
+    before = _compute_ce_identity(ce)
+    assert len(ce.parameters) == len(toy_cluster_space)
+    ce.prune()
+    assert _compute_ce_identity(ce) == before
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_run_with_a_zero_term_resumes(
+    toy_cluster_space, toy_atoms, tmp_path, resume
+):
+    from mchammer_pt import CanonicalParallelTempering
+
+    pt = _short_pt(_zero_term_ce(toy_cluster_space), toy_atoms)
+    pt.run(n_cycles=2)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+    with getattr(CanonicalParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_ce(toy_cluster_space)
+    ) as resumed:
+        resumed.run(n_cycles=2)
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_unpruned_identity_is_accepted_and_kept(
+    toy_cluster_space, toy_atoms, tmp_path, resume
+):
+    import h5py
+
+    from mchammer_pt import CanonicalParallelTempering
+    from mchammer_pt.checkpoint import _hash_cluster_expansion
+    from mchammer_pt.history import read_hdf5
+
+    pt = _short_pt(_zero_term_ce(toy_cluster_space), toy_atoms)
+    pt.run(n_cycles=2)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+    unpruned_hash = _hash_cluster_expansion(_zero_term_ce(toy_cluster_space))
+    with h5py.File(path, "r+") as f:
+        assert f["meta"].attrs["ce_identity"] != unpruned_hash
+        f["meta"].attrs["ce_identity"] = unpruned_hash
+
+    second_path = tmp_path / "second.h5"
+    with getattr(CanonicalParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_ce(toy_cluster_space)
+    ) as resumed:
+        resumed.run(n_cycles=2)
+        resumed.save_checkpoint(second_path)
+    assert read_hdf5(second_path)[2]["ce_identity"] == unpruned_hash
+
+
 def test_save_checkpoint_writes_a_valid_resumable_file(toy_ce, toy_atoms, tmp_path):
     """`pt.save_checkpoint(path)` writes the schema fields the resume path
     requires."""
