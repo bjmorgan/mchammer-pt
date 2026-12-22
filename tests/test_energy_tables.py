@@ -133,6 +133,18 @@ def test_change_is_the_difference_of_totals(key: str) -> None:
     assert change == pytest.approx(difference, abs=1e-8)
 
 
+def test_new_species_may_be_a_view_of_the_occupations() -> None:
+    # A non-diagonal cell: reversing a diagonal one does not change its energy.
+    model = _case("fcc3", 5)
+    z = random_occupations(model.ce, model.atoms, np.random.default_rng(8))
+    sites = np.arange(len(z))
+    expected = model.tables.change(z, sites, z[::-1].copy())
+
+    change = model.tables.change(z, sites, z[::-1])
+
+    assert change == pytest.approx(expected, rel=0, abs=1e-9)
+
+
 def test_shuffled_atoms_match_icet() -> None:
     system = SYSTEMS["rocksalt32"]
     atoms = system.primitive.repeat(3)

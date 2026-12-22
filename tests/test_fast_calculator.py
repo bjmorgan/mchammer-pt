@@ -68,14 +68,40 @@ def test_list_read_only_and_32_bit_occupations_agree():
     )
     read_only = occupations.copy()
     read_only.flags.writeable = False
+    writeable = occupations.astype(np.int64)  # passed to the tables uncopied
+    forms = (occupations.tolist(), read_only, occupations.astype(np.int32), writeable)
 
-    for form in (occupations.tolist(), read_only, occupations.astype(np.int32)):
-        assert calculator.calculate_total(occupations=form) == pytest.approx(total)
+    for form in forms:
+        assert calculator.calculate_total(occupations=form) == pytest.approx(
+            total, rel=0, abs=1e-8
+        )
         assert calculator.calculate_change(
             sites=sites,
             current_occupations=form,
             new_site_occupations=new_species,
-        ) == pytest.approx(change)
+        ) == pytest.approx(change, rel=0, abs=1e-9)
+    np.testing.assert_array_equal(writeable, occupations)
+
+
+def test_new_occupations_may_be_a_view_of_the_current_ones():
+    system = SYSTEMS["fcc3"]
+    ce = system.cluster_expansion()
+    # A non-diagonal cell: reversing a diagonal one does not change its energy.
+    atoms = system.supercells()[5]
+    calculator = FastClusterExpansionCalculator(atoms, ce)
+    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+    occupations = random_occupations(ce, atoms, np.random.default_rng(8))
+    occupations = occupations.astype(np.int64)
+    arguments = {
+        "sites": np.arange(len(atoms)),
+        "current_occupations": occupations,
+        "new_site_occupations": occupations[::-1],
+    }
+    expected = reference.calculate_change(**arguments)
+
+    assert calculator.calculate_change(**arguments) == pytest.approx(
+        expected, rel=0, abs=1e-9
+    )
 
 
 def test_caller_cluster_expansion_is_not_pruned(toy_ce, toy_atoms):

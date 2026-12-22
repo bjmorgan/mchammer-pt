@@ -80,7 +80,8 @@ def energy_change(
     """Energy change from placing `new_species` on `sites`, one after another.
 
     `occupations` is modified during the calculation and restored before
-    returning or raising.
+    returning or raising. `sites` and `new_species` must not share memory with
+    it.
 
     Args:
         arrays: the energy tables.
@@ -203,7 +204,8 @@ class EnergyTables:
                 range, or a changed site or one of its neighbours holds or is
                 given a species that is not allowed on it.
         """
-        return energy_change(self.arrays, occupations, sites, new_species)
+        # `new_species` may be a view of `occupations`, which is written to.
+        return energy_change(self.arrays, occupations, sites, new_species.copy())
 
     def total(self, occupations: np.ndarray) -> float:
         """Total energy of an arrangement.
