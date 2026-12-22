@@ -12,7 +12,7 @@ from ase import Atoms
 from icet import ClusterExpansion, ClusterSpace
 from mchammer.calculators import ClusterExpansionCalculator
 
-from mchammer_pt.energy_tables import EnergyTables
+from mchammer_pt.energy_tables import EnergyTables, energy_change
 
 from ._energy_fixtures import SYSTEMS, random_occupations
 
@@ -152,13 +152,32 @@ def test_merged_orbits_match_icet() -> None:
     _check_totals(model)
 
 
-def test_merged_orbits_with_different_species_are_refused() -> None:
-    # icet merges a Na/K/Li-Na/K pair with a Na/K-Na/K pair without complaint.
+def _merged_rocksalt(species: list[list[str]], into: int, orbit: int) -> Model:
+    """A 54-site rocksalt model with one orbit merged into another."""
     primitive = SYSTEMS["rocksalt32"].primitive
-    cs = ClusterSpace(primitive, [4.1], [["Na", "K", "Li"], ["Na", "K"]])
-    cs.merge_orbits({2: [4]})
-    with pytest.raises(ValueError, match="different species"):
-        EnergyTables(primitive.repeat(3), ClusterExpansion(cs, np.ones(len(cs))))
+    cs = ClusterSpace(primitive, [4.1, 3.5], species)
+    cs.merge_orbits({into: [orbit]})
+    parameters = np.random.default_rng(7).normal(size=len(cs))
+    return _model(primitive.repeat(3), ClusterExpansion(cs, parameters))
+
+
+@pytest.mark.parametrize("into, orbit", [(0, 1), (3, 4), (6, 7), (12, 13)])
+@pytest.mark.parametrize(
+    "species",
+    [[["Na", "K", "Li"], ["Na", "K"]], [["Na", "K", "Li", "Cs"], ["K", "Li"]]],
+    ids=["NaKLi-NaK", "NaKLiCs-KLi"],
+)
+def test_orbits_merged_with_fewer_species_match_icet(
+    species: list[list[str]], into: int, orbit: int
+) -> None:
+    model = _merged_rocksalt(species, into, orbit)
+    _check_changes(model)
+    _check_totals(model)
+
+
+def test_orbits_merged_with_more_species_are_refused() -> None:
+    with pytest.raises(ValueError, match="orbit 3"):
+        _merged_rocksalt([["Na", "K"], ["Na", "K", "Li"]], 3, 4)
 
 
 def test_orbits_without_parameters_are_left_out() -> None:
@@ -256,10 +275,31 @@ def test_occupations_of_the_wrong_length_are_refused(
     rocksalt: tuple[EnergyTables, np.ndarray],
 ) -> None:
     tables, z = rocksalt
-    with pytest.raises(ValueError):
-        tables.change(z[:-3], np.array([0]), np.array([19]))
-    with pytest.raises(ValueError):
-        tables.total(z[:-3])
+    for wrong in (z[:-3], np.tile(z, 2)):
+        with pytest.raises(ValueError, match="occupations must have one entry"):
+            energy_change(tables.arrays, wrong, np.array([0]), np.array([19]))
+        with pytest.raises(ValueError, match="occupations must have one entry"):
+            tables.total(wrong)
+
+
+@pytest.mark.parametrize("new_species", [[19], [19, 19, 19]])
+def test_a_species_is_needed_for_every_changed_site(
+    rocksalt: tuple[EnergyTables, np.ndarray], new_species: list[int]
+) -> None:
+    tables, z = rocksalt
+    with pytest.raises(ValueError, match="new_species must have one entry"):
+        energy_change(tables.arrays, z, np.array([0, 2]), np.array(new_species))
+
+
+@pytest.mark.parametrize("number", [NICKEL, 500, -1])
+def test_total_names_the_first_site_with_a_disallowed_species(
+    rocksalt: tuple[EnergyTables, np.ndarray], number: int
+) -> None:
+    tables, z = rocksalt
+    z[7] = number
+    z[30] = NICKEL
+    with pytest.raises(ValueError, match=rf"atomic number {number} .* site 7\b"):
+        tables.total(z)
 
 
 def test_occupations_with_a_disallowed_species_are_refused(
@@ -271,6 +311,4 @@ def test_occupations_with_a_disallowed_species_are_refused(
     before = z.copy()
     with pytest.raises(ValueError):
         tables.change(z, np.array([0]), np.array([19]))
-    with pytest.raises(ValueError):
-        tables.total(z)
     np.testing.assert_array_equal(z, before)

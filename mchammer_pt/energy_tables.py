@@ -92,9 +92,14 @@ def energy_change(
         The change in the total energy.
 
     Raises:
-        ValueError: if a site is out of range, or a changed site or one of its
-            neighbours holds or is given a species that is not allowed on it.
+        ValueError: if an array has the wrong length, a site is out of range,
+            or a changed site or one of its neighbours holds or is given a
+            species that is not allowed on it.
     """
+    if len(occupations) != len(arrays.primitive_site):
+        raise ValueError("occupations must have one entry for each supercell site")
+    if len(new_species) != len(sites):
+        raise ValueError("new_species must have one entry for each changed site")
     n_changes = len(sites)
     for q in range(n_changes):
         if sites[q] < 0 or sites[q] >= len(occupations):
@@ -159,7 +164,8 @@ class EnergyTables:
 
         Raises:
             ValueError: if `structure` is not a supercell of the primitive cell,
-                or a merged orbit has clusters that allow different species.
+                or a merged orbit has a cluster that allows a species its
+                representative cluster does not.
         """
         cluster_space = cluster_expansion.get_cluster_space_copy()
         parameters = np.asarray(cluster_expansion.parameters)
@@ -197,13 +203,6 @@ class EnergyTables:
                 range, or a changed site or one of its neighbours holds or is
                 given a species that is not allowed on it.
         """
-        if len(occupations) != len(self._reference):
-            raise ValueError(
-                f"expected occupations of {len(self._reference)} sites, "
-                f"got {len(occupations)}"
-            )
-        if len(sites) != len(new_species):
-            raise ValueError(f"got {len(new_species)} species for {len(sites)} sites")
         return energy_change(self.arrays, occupations, sites, new_species)
 
     def total(self, occupations: np.ndarray) -> float:
@@ -219,10 +218,25 @@ class EnergyTables:
             ValueError: if `occupations` has the wrong length, or holds a
                 species that is not allowed on its site.
         """
+        self._check_occupations(occupations)
         every_site = np.arange(len(self._reference))
         return self._reference_energy + self.change(
             self._reference.copy(), every_site, occupations
         )
+
+    def _check_occupations(self, occupations: np.ndarray) -> None:
+        """Raise ValueError unless every site holds a species allowed on it."""
+        species_index = self.arrays.species_index
+        if len(occupations) != len(self._reference):
+            raise ValueError("occupations must have one entry for each supercell site")
+        known = (occupations >= 0) & (occupations < species_index.shape[1])
+        numbers = np.where(known, occupations, 0)
+        allowed = known & (species_index[self.arrays.primitive_site, numbers] >= 0)
+        if not allowed.all():
+            site = np.argmin(allowed)
+            raise ValueError(
+                f"atomic number {occupations[site]} is not allowed on site {site}"
+            )
 
 
 def _allowed_species(cluster_space: ClusterSpace) -> list[dict[int, int]]:
@@ -261,11 +275,13 @@ def _clusters(
 ) -> list[_Cluster]:
     """List the clusters of the primitive cell, one for each translation.
 
-    Orbits whose parameters are all zero are left out.
+    Orbits whose parameters are all zero are left out. A merged orbit may have
+    clusters that allow fewer species than its representative cluster. As in
+    icet, each species has the same cluster functions on all of them.
 
     Raises:
-        ValueError: if the clusters of an orbit allow different species, which
-            can follow from merging orbits.
+        ValueError: if a cluster allows a species that the representative
+            cluster of its orbit does not.
     """
     orbit_parameters: dict[int, list[float]] = {}
     for term in cluster_space.as_list[1:]:
@@ -287,20 +303,22 @@ def _clusters(
             values,
             [len(allowed) for allowed in orbit_species],
         )
+        # icet averages cluster functions over the clusters of an orbit, and its
+        # parameters give an energy per atom, counting atoms on inactive sites.
         table *= len(species) / len(orbit.clusters)
         for cluster in orbit.clusters:
-            lattice_sites = cluster.lattice_sites
-            if [species[site.index] for site in lattice_sites] != orbit_species:
+            primitive_sites = [site.index for site in cluster.lattice_sites]
+            offsets = np.rint([site.unitcell_offset for site in cluster.lattice_sites])
+            cluster_species = [species[j] for j in primitive_sites]
+            pairs = list(zip(cluster_species, orbit_species, strict=True))
+            if any(own.keys() - shared.keys() for own, shared in pairs):
                 raise ValueError(
-                    f"clusters of orbit {orbit_index} allow different species"
+                    f"a cluster of orbit {orbit_index} allows a species that the "
+                    "orbit's representative cluster does not"
                 )
-            offsets = np.rint([site.unitcell_offset for site in lattice_sites])
+            entries = np.ix_(*[[shared[z] for z in own] for own, shared in pairs])
             clusters.append(
-                _Cluster(
-                    primitive_sites=[site.index for site in lattice_sites],
-                    offsets=offsets.astype(np.int64),
-                    table=table,
-                )
+                _Cluster(primitive_sites, offsets.astype(np.int64), table[entries])
             )
     return clusters
 
@@ -312,6 +330,11 @@ def _orbit_table(
     n_species: Sequence[int],
 ) -> np.ndarray:
     """Sum of an orbit's cluster functions, weighted by their parameters.
+
+    A cluster function is a product of point functions, one for each site. An
+    element's `multicomponent_vector` lists the point functions, and its
+    `site_permutations` the equivalent ways to assign them: site m takes entry
+    permutation[m] of the vector. The products are averaged over permutations.
 
     Args:
         cluster_space: evaluates the point functions.
@@ -382,12 +405,8 @@ def _add_cluster(
     sites: SupercellSites,
 ) -> None:
     """Add a cluster, shifted to `offsets`, to those around the central site."""
-    labels: list[_Label] = [
-        (site, int(wrapped))
-        for site, wrapped in zip(
-            cluster.primitive_sites, sites.wrap(offsets), strict=True
-        )
-    ]
+    wrapped = sites.wrap(offsets).tolist()
+    labels: list[_Label] = list(zip(cluster.primitive_sites, wrapped, strict=True))
     central_label = (centre, int(sites.wrap(np.zeros(3, dtype=np.int64))))
     others = tuple(sorted(set(labels) - {central_label}))
     around.neighbours.update(
