@@ -15,18 +15,22 @@ from mchammer.configuration_manager import ConfigurationManager, SwapNotPossible
 from mchammer_pt.site_lists import DeferredSiteLists, install_deferred_site_lists
 
 N_SITES = 128
+THREE_AND_THREE = [["Na", "K", "Li"], ["Cl", "Br", "I"]]
+# A vacancy on one sublattice and a single species on the other.
+VACANCY_AND_SINGLE = [["Na", "K", "X"], ["Cl"]]
 
 
-def _rocksalt(*, uniform: bool = False) -> tuple[Any, Any]:
-    """Build a 128-site rocksalt with three species on each of two sublattices.
+def _rocksalt(
+    species: list[list[str]] = THREE_AND_THREE, *, uniform: bool = False
+) -> tuple[Any, Any]:
+    """Build a 128-site rocksalt with two sublattices.
 
     Args:
+        species: allowed species on each sublattice.
         uniform: if true, each sublattice holds a single species.
     """
     primitive = bulk("NaCl", "rocksalt", a=4.0)
-    cluster_space = ClusterSpace(
-        primitive, [3.0], [["Na", "K", "Li"], ["Cl", "Br", "I"]]
-    )
+    cluster_space = ClusterSpace(primitive, [3.0], species)
     structure = primitive.repeat(4)
     sublattices = cluster_space.get_sublattices(structure)
     if not uniform:
@@ -40,9 +44,11 @@ def _rocksalt(*, uniform: bool = False) -> tuple[Any, Any]:
     return structure, sublattices
 
 
-def _managers() -> tuple[ConfigurationManager, DeferredSiteLists]:
+def _managers(
+    species: list[list[str]] = THREE_AND_THREE,
+) -> tuple[ConfigurationManager, DeferredSiteLists]:
     """Build icet's manager and the deferred one on the same configuration."""
-    structure, sublattices = _rocksalt()
+    structure, sublattices = _rocksalt(species)
     return (
         ConfigurationManager(structure, sublattices),
         DeferredSiteLists(structure, sublattices),
@@ -80,8 +86,9 @@ def _random_update(
     return sites, species
 
 
-def test_lists_match_icets_in_order() -> None:
-    icets, ours = _managers()
+@pytest.mark.parametrize("allowed", [THREE_AND_THREE, VACANCY_AND_SINGLE])
+def test_lists_match_icets_in_order(allowed: list[list[str]]) -> None:
+    icets, ours = _managers(allowed)
     rng = np.random.default_rng(1)
     for step in range(3000):
         sites, species = _random_update(icets, rng)
@@ -164,10 +171,12 @@ def test_empty_update_changes_nothing() -> None:
         ([128], [11]),
         ([0, 0], [19, 3]),
         ([0, 1], [11]),
+        ([0.5], [19]),
+        ([0], [19.5]),
     ],
 )
 def test_bad_update_raises_and_changes_nothing(
-    sites: list[int], species: list[int]
+    sites: list[float], species: list[float]
 ) -> None:
     icets, ours = _managers()
     for manager in (icets, ours):

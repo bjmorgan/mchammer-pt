@@ -77,15 +77,17 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
             species: new atomic number for each site.
 
         Raises:
-            ValueError: if `sites` and `species` differ in length, a site
-                is out of range or repeated, or a species is not allowed
-                on its site.
+            ValueError: if `sites` and `species` differ in length, either
+                holds anything but integers, a site is out of range or
+                repeated, or a species is not allowed on its site.
         """
-        changed = np.array(sites, dtype=int)
-        numbers = np.asarray(species, dtype=int)
+        changed = np.asarray(sites)
+        numbers = np.asarray(species)
         self._check_update(changed, numbers)
         if not changed.size:
             return
+        # A copy, as the caller may reuse its array before the lists are rebuilt.
+        changed = changed.astype(int)
         self._occupations[changed] = numbers
         self._pending.append(changed)
         self._n_pending += changed.size
@@ -169,8 +171,14 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
                 f"Expected one species for each site, got sites of shape "
                 f"{sites.shape} and species of shape {species.shape}."
             )
+        # An empty sequence converts to a float array.
         if not sites.size:
             return
+        if sites.dtype.kind not in "iu" or species.dtype.kind not in "iu":
+            raise ValueError(
+                f"Sites and species must be integers, got {sites.tolist()} and "
+                f"{species.tolist()}."
+            )
         if sites.min() < 0 or sites.max() >= len(self._occupations):
             raise ValueError(f"Invalid site index in {sites.tolist()}.")
         if (
