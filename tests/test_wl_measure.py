@@ -463,6 +463,7 @@ class TestMeasureFromCheckpointProcessPool:
         import numpy as np
         from mchammer.calculators import ClusterExpansionCalculator
 
+        from mchammer_pt.parallel._imports import class_fqn
         from mchammer_pt.parallel.processes import (
             ProcessWangLandauPool,
             ProcessWangLandauWindow,
@@ -522,10 +523,8 @@ class TestMeasureFromCheckpointProcessPool:
                 one_over_t_gate="visit_once",
                 bp_stall_multiple=4.0,
             ))
-        pool._ensemble_cls_fqn = (
-            f"{CoordinatedWangLandauEnsemble.__module__}."
-            f"{CoordinatedWangLandauEnsemble.__qualname__}"
-        )
+        pool._ensemble_cls_fqn = class_fqn(CoordinatedWangLandauEnsemble)
+        pool._calculator_cls_fqn = class_fqn(ClusterExpansionCalculator)
         pool._ensemble_kwargs_hash = ""
         pool._prime_energy_cache()
 
@@ -545,6 +544,7 @@ class TestMeasureFromCheckpointProcessPool:
         import numpy as np
         from mchammer.calculators import ClusterExpansionCalculator
 
+        from mchammer_pt.parallel._imports import class_fqn
         from mchammer_pt.parallel.processes import (
             ProcessWangLandauPool,
             ProcessWangLandauWindow,
@@ -605,10 +605,8 @@ class TestMeasureFromCheckpointProcessPool:
                 one_over_t_gate="visit_once",
                 bp_stall_multiple=4.0,
             ))
-        pool._ensemble_cls_fqn = (
-            f"{CoordinatedWangLandauEnsemble.__module__}."
-            f"{CoordinatedWangLandauEnsemble.__qualname__}"
-        )
+        pool._ensemble_cls_fqn = class_fqn(CoordinatedWangLandauEnsemble)
+        pool._calculator_cls_fqn = class_fqn(ClusterExpansionCalculator)
         pool._ensemble_kwargs_hash = ""
         pool._prime_energy_cache()
 

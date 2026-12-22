@@ -127,6 +127,7 @@ class WLBuilder:
     dos_snapshot_ratio: float | None
     one_over_t_entry: OneOverTEntry = "window_clock"
     frozen_g: bool = False
+    calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator
 
     def build(self) -> WangLandauReplica:
         """Construct the replica from the configured inputs.
@@ -148,6 +149,7 @@ class WLBuilder:
             random_seed=self.seed,
             ensemble_cls=self.ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=self.calculator_cls,
             recency_visits_per_bin=self.recency_visits_per_bin,
             dos_snapshot_ratio=self.dos_snapshot_ratio,
             one_over_t_entry=self.one_over_t_entry,

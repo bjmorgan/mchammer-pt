@@ -232,6 +232,11 @@ class WangLandauPool(ReplicaPool, Protocol):
         """Deterministic hash of extra ensemble kwargs, or ``""`` if unavailable."""
         ...
 
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully qualified name of the calculator class used by this pool."""
+        ...
+
     def log_g(self, i: int, energy: float) -> float:
         """Return ln g at the given energy for replica i, or -inf out of window."""
         ...

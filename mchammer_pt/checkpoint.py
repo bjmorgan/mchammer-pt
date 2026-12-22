@@ -15,7 +15,7 @@ plus ladder-specific keys contributed by each orchestrator
 subclass via ``_checkpoint_meta()``: ``temperatures`` +
 ``calculator_cls_fqn`` for canonical PT, ``windows`` +
 ``energy_spacing`` + ``flatness_mode`` + ``merge_cadence`` +
-``walkers_per_window`` for REWL);
+``walkers_per_window`` + ``calculator_cls_fqn`` for REWL);
 ``exchanges`` (per-cycle history arrays); ``replicas`` (one opaque
 tarball per walker, the native mchammer ``BaseDataContainer``
 format — flat in window-major / walker-minor order, length
@@ -255,6 +255,7 @@ def _warn_if_calculator_differs(
     meta: dict[str, MetaValue],
     calculator_cls: type,
     caller: str,
+    stacklevel: int = 3,
 ) -> None:
     """Warn when a resume uses another calculator than the checkpoint records.
 
@@ -266,6 +267,8 @@ def _warn_if_calculator_differs(
         meta: Checkpoint metadata, which may hold ``calculator_cls_fqn``.
         calculator_cls: Calculator class supplied to the resume call.
         caller: Name of the resume method, named in the warning.
+        stacklevel: As for `warnings.warn`, counted from this function. The
+            default points at the line that called the resume method.
     """
     saved = meta.get("calculator_cls_fqn")
     supplied = class_fqn(calculator_cls)
@@ -276,7 +279,7 @@ def _warn_if_calculator_differs(
         f"{saved!r}, but {caller} is using {supplied!r}. Pass "
         f"calculator_cls= if this is not intended.",
         UserWarning,
-        stacklevel=3,
+        stacklevel=stacklevel,
     )
 
 

@@ -189,6 +189,7 @@ def make_in_process_wl_pool(
             bp_stall_multiple=bp_stall_multiple,
         ))
     pool._ensemble_cls_fqn = class_fqn(CoordinatedWangLandauEnsemble)
+    pool._calculator_cls_fqn = class_fqn(ClusterExpansionCalculator)
     pool._ensemble_kwargs_hash = ""
     # Mirror __init__: prime the per-walker energy cache so current_energies()
     # returns real energies before the first advance_all.

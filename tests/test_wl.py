@@ -1179,6 +1179,7 @@ def test_wl_pt_resume_rejects_mismatched_ensemble_kwargs_hash(tmp_path):
 
 def test_wl_pt_process_pool_records_actual_ensemble_identity():
     """process_pool's checkpoint metadata reflects the workers' actual ensemble."""
+    from mchammer_pt.parallel._imports import class_fqn
     from mchammer_pt.wl import WangLandauParallelTempering
     from mchammer_pt.wl_ensemble import CoordinatedWangLandauEnsemble
 
@@ -1193,11 +1194,7 @@ def test_wl_pt_process_pool_records_actual_ensemble_identity():
         ensemble_cls=CoordinatedWangLandauEnsemble,
         ensemble_kwargs={"fill_factor_limit": 1e-3},
     ) as pt:
-        expected_fqn = (
-            f"{CoordinatedWangLandauEnsemble.__module__}."
-            f"{CoordinatedWangLandauEnsemble.__qualname__}"
-        )
-        assert pt._ensemble_cls_fqn == expected_fqn
+        assert pt._ensemble_cls_fqn == class_fqn(CoordinatedWangLandauEnsemble)
 
         from mchammer_pt.checkpoint import _compute_ensemble_kwargs_hash
         empty_hash = _compute_ensemble_kwargs_hash({})

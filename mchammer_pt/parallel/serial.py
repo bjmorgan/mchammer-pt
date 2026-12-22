@@ -362,6 +362,11 @@ class SerialWangLandauPool:
         return ""
 
     @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully qualified name of the calculator class used by replicas."""
+        return class_fqn(type(self._replicas[0].ensemble.calculator))
+
+    @property
     def windows(self) -> list[tuple[float | None, float | None]]:
         return [r.energy_window for r in self._replicas]
 

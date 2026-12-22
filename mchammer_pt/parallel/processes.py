@@ -792,6 +792,10 @@ class ProcessWangLandauPool:
             interactive-``__main__`` classes are not supported.
         ensemble_kwargs: extra kwargs forwarded to ensemble construction.
             Must be picklable for the spawn boundary.
+        calculator_cls: calculator class, constructed by every worker's
+            replica as ``calculator_cls(structure, cluster_expansion)``.
+            The same importability constraint as for ``ensemble_cls``
+            applies.
         flatness_mode: ``"per_walker"`` (published Vogel) or ``"pooled"``
             (default; halve when summed histogram is flat).
         merge_cadence: ``"at_halve"`` (default; Vogel cadence) or
@@ -825,6 +829,7 @@ class ProcessWangLandauPool:
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         flatness_mode: FlatnessMode = "pooled",
         merge_cadence: MergeCadence = "at_halve",
         recency_visits_per_bin: int = 1000,
@@ -836,6 +841,7 @@ class ProcessWangLandauPool:
         frozen_g: bool = False,
     ) -> None:
         _check_importable(ensemble_cls, kind="ensemble_cls")
+        _check_importable(calculator_cls, kind="calculator_cls")
         self._frozen_measurement: bool = frozen_measurement
         self._frozen_g: bool = frozen_g
         _validate_flatness_mode(flatness_mode)
@@ -947,6 +953,7 @@ class ProcessWangLandauPool:
                             dos_snapshot_ratio=self._dos_snapshot_ratio,
                             one_over_t_entry=self._one_over_t_entry,
                             frozen_g=frozen_g,
+                            calculator_cls=calculator_cls,
                         )
                         process = ctx.Process(
                             target=_wl_worker,
@@ -987,6 +994,7 @@ class ProcessWangLandauPool:
         self._ensemble_kwargs_hash = _compute_ensemble_kwargs_hash(
             ensemble_kwargs
         )
+        self._calculator_cls_fqn = class_fqn(calculator_cls)
 
     def _check_open(self) -> None:
         if not self._slots:
@@ -1001,6 +1009,11 @@ class ProcessWangLandauPool:
     def ensemble_cls_fqn(self) -> str:
         """Fully-qualified name of the ensemble class used by workers."""
         return self._ensemble_cls_fqn
+
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully-qualified name of the calculator class used by workers."""
+        return self._calculator_cls_fqn
 
     @property
     def ensemble_kwargs_hash(self) -> str:

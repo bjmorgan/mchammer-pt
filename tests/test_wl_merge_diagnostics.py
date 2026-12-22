@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,8 +55,10 @@ class _StubWLSlot:
     flatness_limit: float = 0.8
     one_over_t_entry: str = "window_clock"
     applied_plans: list[CoordinatorPlan] = field(default_factory=list)
-    # Read by SerialWangLandauPool.ensemble_cls_fqn.
-    ensemble: object = field(default_factory=object)
+    # Read by SerialWangLandauPool.ensemble_cls_fqn and .calculator_cls_fqn.
+    ensemble: object = field(
+        default_factory=lambda: SimpleNamespace(calculator=object())
+    )
 
     def advance(self, n_steps: int) -> None:
         pass
