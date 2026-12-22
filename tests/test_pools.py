@@ -799,9 +799,8 @@ def test_serial_pool_attach_observer_factory_with_unpicklable_construction_input
     """Factory reloads ClusterExpansion from disk; ClusterSpace does not pickle.
 
     This pins the central use case: ClusterCountObserver requires a
-    ClusterSpace, which is not picklable. The factory reloads a fresh CE
-    from disk via ``replica.cluster_expansion_path`` so the cluster space
-    is untouched by the calculator.
+    ClusterSpace, which is not picklable. The factory reloads the CE from
+    disk via ``replica.cluster_expansion_path``.
     """
     from icet import ClusterExpansion  # type: ignore[import-untyped]
     from mchammer.observers import ClusterCountObserver  # type: ignore[import-untyped]

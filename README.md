@@ -103,7 +103,7 @@ that drives Wang-Landau's per-window convergence cost.
 
     pip install mchammer-pt
 
-Requires Python 3.11+ and `icet>=3.2` (installed automatically from
+Requires Python 3.11+ and `icet>=4.0` (installed automatically from
 PyPI).
 
 The `seeding` and `contrib` features additionally require

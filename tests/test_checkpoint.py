@@ -249,10 +249,7 @@ def _short_pt(toy_ce, toy_atoms, **overrides):
 
 
 def _zero_term_ce(toy_cluster_space):
-    """A fresh expansion with one zero parameter.
-
-    icet's calculator prunes the object it is given, so each use needs its own.
-    """
+    """An expansion with one zero parameter."""
     from icet import ClusterExpansion
 
     parameters = np.full(len(toy_cluster_space), 0.05)

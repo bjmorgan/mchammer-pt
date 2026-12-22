@@ -371,7 +371,7 @@ def test_wl_replica_one_over_t_snapshot_round_trips(tmp_path):
     replica.advance(100)
     # Switch into the 1/t phase (the coordinator's real seam) so the
     # checkpoint records phase == "1_over_t". Without restore_state's phase
-    # restore, stock icet's _restart_ensemble leaves _phase at its "halving"
+    # restore, icet's _restart_ensemble leaves _phase at its "halving"
     # default on resume.
     replica.switch_to_phase("1_over_t")
     assert replica.ensemble._phase == "1_over_t"
@@ -409,10 +409,9 @@ def test_wl_replica_restore_converged_one_over_t_reports_converged(tmp_path):
     """Resuming a converged 1/t-phase checkpoint reports converged.
 
     In the 1/t phase convergence is fill-factor only; the histogram need
-    not be flat. Stock icet's _restart_ensemble applies the halving
-    flatness formula regardless of phase, so without restore_state
-    recomputing _converged a converged 1/t resume would report
-    not-converged on stock. Pins parity with the fork.
+    not be flat. icet's _restart_ensemble applies the halving flatness
+    formula regardless of phase, so without restore_state recomputing
+    _converged a converged 1/t resume would report not-converged.
     """
     from mchammer.data_containers.wang_landau_data_container import (
         WangLandauDataContainer,

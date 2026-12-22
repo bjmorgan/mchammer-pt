@@ -57,15 +57,12 @@ from .history import ExchangeHistory, MetaValue
 def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
     """Identity of a cluster expansion, determined by its non-zero terms.
 
-    icet's `ClusterExpansionCalculator` prunes zero-parameter terms from
-    the expansion it is given, in place. Hashing a pruned copy gives the
-    same digest before and after that happens, and leaves the caller's
-    object unchanged.
+    Zero-parameter terms do not contribute to the energy, so they do not
+    affect the identity. Checkpoints written with icet 3.2 hold the
+    identity without them, because its calculator removed them from the
+    caller's expansion.
     """
-    pruned = ClusterExpansion(
-        cluster_expansion.get_cluster_space_copy(),
-        np.array(cluster_expansion.parameters),
-    )
+    pruned = cluster_expansion.copy()
     pruned.prune()
     return _hash_cluster_expansion(pruned)
 

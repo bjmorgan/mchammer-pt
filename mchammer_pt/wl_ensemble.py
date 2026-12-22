@@ -66,9 +66,9 @@ def _validate_schedule(value: object) -> Schedule:
     """Return ``value`` if it is a valid WL fill-factor schedule, else raise.
 
     Accepts only ``"halving"`` or ``"1_over_t"``. Validated here rather
-    than forwarded to the base ``WangLandauEnsemble``: stock icet has no
-    ``schedule`` parameter, so ``CoordinatedWangLandauEnsemble`` owns the
-    schedule attribute on both stock and the patched fork.
+    than forwarded to the base ``WangLandauEnsemble``, which has no
+    ``schedule`` parameter; ``CoordinatedWangLandauEnsemble`` owns the
+    schedule attribute.
     """
     if value == "halving":
         return "halving"
@@ -140,10 +140,9 @@ class CoordinatedWangLandauEnsemble(WangLandauEnsemble):  # type: ignore[misc]
         ratio = _validate_dos_snapshot_ratio(dos_snapshot_ratio)
         validated_schedule = _validate_schedule(schedule)
         super().__init__(*args, **kwargs)
-        # Schedule state. Stock icet's WangLandauEnsemble has no `schedule`
-        # parameter and never sets these three attributes; the patched fork
-        # does. Own them here so both behave identically -- the coordinator
-        # drives every phase transition via WangLandauReplica.switch_to_phase.
+        # Schedule state. icet's WangLandauEnsemble has none of these three
+        # attributes; the coordinator drives every phase transition via
+        # WangLandauReplica.switch_to_phase.
         self._schedule: Schedule = validated_schedule
         self._phase: Phase = "halving"
         self._window_entry_step: int | None = None

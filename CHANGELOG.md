@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   array-valued observable, as returned by ``reweight_observables``, into a
   ``(n_T, *shape)`` canonical field map.
 
+### Changed
+
+- ``icet`` 4.0 or later is required. Checkpoints written with ``icet`` 3.2 can
+  be resumed.
+- The ``custom-moves`` extra needs ``mchammer-moves>=0.7.0``, the first version
+  that works with ``icet`` 4.0.
+
 ### Fixed
 
 - A checkpoint identifies its cluster expansion by the non-zero terms only, so

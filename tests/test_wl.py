@@ -1071,10 +1071,7 @@ def test_wl_pt_resume_rejects_mismatched_ce(tmp_path):
 
 
 def _zero_term_wl_ce():
-    """`make_wl_ce()` with the singlet parameter set to zero.
-
-    Returns a fresh object, since icet's calculator prunes the one it is given.
-    """
+    """`make_wl_ce()` with the singlet parameter set to zero."""
     from icet import ClusterExpansion
 
     ce = make_wl_ce()
