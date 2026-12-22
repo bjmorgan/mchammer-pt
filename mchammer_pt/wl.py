@@ -768,16 +768,18 @@ class WangLandauParallelTempering(BaseParallelTempering):
         if meta["ensemble_cls_fqn"] != expected_ensemble_fqn:
             raise ValueError(f"{path}: ensemble_cls FQN mismatch.")
         caller = "measure_from_checkpoint" if _frozen else "resume"
+        # `measure_from_checkpoint` adds a frame between the user and here.
+        stacklevel = 4 if _frozen else 3
         _validate_kwargs_hash(
             path,
             meta,
             ensemble_kwargs,
             caller,
             allow_mismatch=allow_kwargs_mismatch,
+            stacklevel=stacklevel,
         )
-        # `measure_from_checkpoint` adds a frame between the user and here.
         _warn_if_calculator_differs(
-            path, meta, calculator_cls, caller, stacklevel=4 if _frozen else 3
+            path, meta, calculator_cls, caller, stacklevel=stacklevel
         )
 
         windows = _array_to_windows(np.asarray(meta["windows"]))
@@ -1140,17 +1142,19 @@ class WangLandauParallelTempering(BaseParallelTempering):
             if _frozen
             else "resume_process_pool"
         )
+        # `measure_from_checkpoint_process_pool` adds a frame between the
+        # user and here.
+        stacklevel = 4 if _frozen else 3
         _validate_kwargs_hash(
             path,
             meta,
             ensemble_kwargs,
             caller,
             allow_mismatch=allow_kwargs_mismatch,
+            stacklevel=stacklevel,
         )
-        # `measure_from_checkpoint_process_pool` adds a frame between the
-        # user and here.
         _warn_if_calculator_differs(
-            path, meta, calculator_cls, caller, stacklevel=4 if _frozen else 3
+            path, meta, calculator_cls, caller, stacklevel=stacklevel
         )
 
         windows = _array_to_windows(np.asarray(meta["windows"]))

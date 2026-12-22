@@ -189,6 +189,7 @@ def _validate_kwargs_hash(
     ensemble_kwargs: Mapping[str, Any] | None,
     caller: str,
     allow_mismatch: bool = False,
+    stacklevel: int = 3,
 ) -> None:
     """Resume-side guard for the ensemble-kwargs hash.
 
@@ -209,6 +210,10 @@ def _validate_kwargs_hash(
     flag on the resume/measure entry points, for continuing a run across
     software environments where the pickle of identical move objects
     differs.
+
+    ``stacklevel`` is as for `warnings.warn`, counted from this
+    function. The default points at the line that called the resume
+    method.
     """
     expected = _compute_ensemble_kwargs_hash(ensemble_kwargs)
     saved = meta.get("ensemble_kwargs_hash", "")
@@ -233,7 +238,7 @@ def _validate_kwargs_hash(
             f"identical move objects differs. Bit-identical continuation "
             f"is not guaranteed.",
             UserWarning,
-            stacklevel=3,
+            stacklevel=stacklevel,
         )
     elif not expected or not saved:
         side = "the supplied" if not expected else "the checkpoint's"
@@ -246,7 +251,7 @@ def _validate_kwargs_hash(
             f"materially different kwargs from the original run, "
             f"the resumed trajectory will diverge silently.",
             UserWarning,
-            stacklevel=3,
+            stacklevel=stacklevel,
         )
 
 
