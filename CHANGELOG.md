@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
   array-valued observable, as returned by ``reweight_observables``, into a
   ``(n_T, *shape)`` canonical field map.
+- ``FastClusterExpansionCalculator`` gives the same energies as icet's
+  ``ClusterExpansionCalculator`` from lookup tables, with faster energy changes,
+  faster set-up and less memory.
+- ``calculator_cls`` chooses the calculator, defaulting to icet's. It is
+  accepted by ``CanonicalParallelTempering`` and
+  ``WangLandauParallelTempering`` (constructors, ``process_pool`` and resume
+  methods, ``from_bin_count`` and the ``measure_from_checkpoint`` methods),
+  ``Replica``, ``WangLandauReplica``, ``ProcessPool``,
+  ``ProcessWangLandauPool``, ``seed_window_configs`` and
+  ``assert_boltzmann_sampling``.
+- Checkpoints record the name of the calculator class. Resuming with a
+  different one gives a ``UserWarning``.
+- ``numba`` is a new dependency.
+
+### Changed
+
+- A pool class of your own passed as ``pool=`` needs a ``calculator_cls_fqn``
+  property giving the fully qualified name of its calculator class.
 
 ### Changed
 

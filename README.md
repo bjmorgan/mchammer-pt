@@ -270,6 +270,64 @@ to validate the recovered DOS against ground truth (e.g. by
 brute-force enumeration on a small case, or against an analytic
 result) before trusting downstream thermodynamic averages.
 
+#### Faster energy calculations
+
+`FastClusterExpansionCalculator` reads energies from lookup tables. It
+gives the same energies as icet's `ClusterExpansionCalculator`, to
+within rounding, for cluster expansions with any number of species.
+icet's calculator is the default. Use the fast one when energy
+evaluations or calculator memory limit a run, as with large supercells.
+On a laptop, for one walker on a 23,328-site supercell with mostly
+multi-site moves:
+
+|                             | icet    | fast   |
+|-----------------------------|---------|--------|
+| Time per Wang-Landau step   | 1370 us | 270 us |
+| Calculator set-up           | 14 s    | 0.4 s  |
+| Extra memory per walker     | 1.1 GB  | 10 MB  |
+
+Choose it with `calculator_cls=`:
+
+```python
+from mchammer_pt import FastClusterExpansionCalculator
+
+pt = WangLandauParallelTempering.from_bin_count(
+    cluster_expansion=ce,
+    atoms=per_window_atoms,
+    n_bins=4,
+    energy_spacing=1.0,
+    minimum_energy=-32.0,
+    maximum_energy=32.0,
+    overlap=4,
+    block_size=len(per_window_atoms[0]) * 1000,
+    random_seed=0,
+    calculator_cls=FastClusterExpansionCalculator,
+)
+pt.run(n_cycles=500)
+pt.save_checkpoint("rewl.h5")
+```
+
+Pass it again on each resume, which otherwise uses icet's calculator. A
+checkpoint written with either calculator can be resumed with the other,
+with a `UserWarning` naming both:
+
+```python
+pt = WangLandauParallelTempering.resume(
+    "rewl.h5",
+    cluster_expansion=ce,
+    calculator_cls=FastClusterExpansionCalculator,
+)
+pt.run(n_cycles=500)
+```
+
+`CanonicalParallelTempering` and `seed_window_configs` take the same
+argument. Canonical runs with the two calculators and the same seed can
+differ: a proposed change of exactly zero energy may be computed as a
+tiny positive or negative number by either calculator, which decides
+whether a random number is drawn. Both runs sample the same
+distribution. Wang-Landau runs compare energy bins, so this does not
+affect them unless an energy lies on a bin edge.
+
 ## Examples
 
 - `examples/01_basic_canonical.py` — self-contained run on a toy Cu/Au CE.

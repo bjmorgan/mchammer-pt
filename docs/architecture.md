@@ -131,6 +131,13 @@ mechanical:
 - `mchammer_pt/parallel/processes.py` -- `ProcessWangLandauPool`.
 - `mchammer_pt/wl.py` -- `WangLandauParallelTempering`
   orchestrator.
+- `mchammer_pt/fast_calculator.py` -- `FastClusterExpansionCalculator`,
+  the `mchammer` calculator interface to the energy tables.
+- `mchammer_pt/energy_tables.py` -- `EnergyTables`, which builds the lookup
+  tables of a cluster expansion on a supercell and evaluates energies from
+  them in compiled code.
+- `mchammer_pt/supercell_sites.py` -- `SupercellSites`, the primitive site
+  and cell offset of every supercell site.
 
 ## Window seeding (`seed_window_configs`)
 
