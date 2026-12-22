@@ -39,6 +39,13 @@ def test_every_site_is_found_at_its_own_offset(key: str, index: int) -> None:
     sites = SupercellSites(structure, primitive)
 
     assert sites.n_cells == len(structure) // len(primitive)
+    np.testing.assert_allclose(
+        primitive.positions[sites.primitive_site]
+        + sites.offset @ primitive.cell.array,
+        structure.positions,
+        rtol=0,
+        atol=1e-3,
+    )
     for j in range(len(primitive)):
         own = np.flatnonzero(sites.primitive_site == j)
         assert len(own) == sites.n_cells

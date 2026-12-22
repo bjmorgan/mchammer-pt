@@ -17,6 +17,9 @@ _TOLERANCE = 1e-3
 class SupercellSites:
     """The primitive site and cell offset of every site in a supercell.
 
+    Every direction is treated as periodic, whatever the structure's `pbc`
+    flags, as in icet's calculator.
+
     Attributes:
         primitive_site: index into the primitive cell of each supercell site,
             shape (N,).
