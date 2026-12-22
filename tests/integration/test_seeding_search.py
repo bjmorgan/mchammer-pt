@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import multiprocessing as mp
+
 import numpy as np
 import pytest
 from ase import Atoms
@@ -9,6 +11,7 @@ from mchammer.calculators import ClusterExpansionCalculator
 from mchammer_moves import PairSwap
 
 from mchammer_pt import (
+    FastClusterExpansionCalculator,
     SeedSearchParams,
     WangLandauParallelTempering,
     seed_window_configs,
@@ -148,6 +151,76 @@ def test_same_seed_reproduces_identical_configs():
     # Per-walk seeds are derived from random_seed independently of worker
     # dispatch order, so a fixed seed reproduces the configs and their order.
     assert first_keys == second_keys
+
+
+def test_fast_calculator_finds_the_same_configs_as_icets():
+    ce, bottom_anchor, random_fill, windows = _scenario()
+    params = SeedSearchParams(
+        walk_sweeps=40, max_walks_per_window=12, n_workers=2
+    )
+
+    def search(calculator_cls):
+        result = seed_window_configs(
+            cluster_expansion=ce,
+            moves=[(PairSwap(sublattice_index=0), 1.0)],
+            windows=windows,
+            counts=[2, 2, 2],
+            energy_spacing=0.1,
+            bottom_anchor=bottom_anchor,
+            random_fill=random_fill,
+            random_seed=11,
+            params=params,
+            calculator_cls=calculator_cls,
+        )
+        return [[a.numbers.tolist() for a in w] for w in result]
+
+    assert search(FastClusterExpansionCalculator) == search(
+        ClusterExpansionCalculator
+    )
+
+
+class _FailsInWorkers(FastClusterExpansionCalculator):
+    """Fails on the first energy change computed in a worker process."""
+
+    def calculate_change(self, **kwargs):
+        if mp.parent_process() is not None:
+            raise RuntimeError("_FailsInWorkers was used in a worker")
+        return super().calculate_change(**kwargs)
+
+
+class _RefusingCalculator(FastClusterExpansionCalculator):
+    """A calculator whose construction fails, to show where it is built."""
+
+    def __init__(self, structure, cluster_expansion):
+        raise RuntimeError("_RefusingCalculator was constructed")
+
+
+@pytest.mark.parametrize(
+    ("calculator_cls", "message"),
+    [
+        (_RefusingCalculator, "_RefusingCalculator was constructed"),
+        (_FailsInWorkers, "_FailsInWorkers was used in a worker"),
+    ],
+    ids=["main_process", "workers"],
+)
+def test_search_uses_the_calculator(calculator_cls, message):
+    ce, bottom_anchor, random_fill, windows = _scenario()
+
+    with pytest.raises(RuntimeError, match=message):
+        seed_window_configs(
+            cluster_expansion=ce,
+            moves=[(PairSwap(sublattice_index=0), 1.0)],
+            windows=windows,
+            counts=[2, 2, 2],
+            energy_spacing=0.1,
+            bottom_anchor=bottom_anchor,
+            random_fill=random_fill,
+            random_seed=7,
+            params=SeedSearchParams(
+                walk_sweeps=40, max_walks_per_window=12, n_workers=2
+            ),
+            calculator_cls=calculator_cls,
+        )
 
 
 def test_explicit_anchors_override_fills_windows():

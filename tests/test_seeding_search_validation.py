@@ -12,7 +12,7 @@ from concurrent.futures.process import BrokenProcessPool
 import pytest
 from mchammer_moves import PairSwap
 
-from mchammer_pt import seed_window_configs
+from mchammer_pt import FastClusterExpansionCalculator, seed_window_configs
 from mchammer_pt.seeding.search import _validate_inputs, _walk_result
 from tests._wl_fixtures import make_wl_atoms, make_wl_ce
 
@@ -167,4 +167,27 @@ def test_random_fill_wrong_pbc_is_caught_at_boundary():
             bottom_anchor=anchor,
             random_fill=bad_pbc_fill,
             random_seed=0,
+        )
+
+
+def test_unimportable_calculator_raises_before_any_worker_starts():
+    class LocalCalculator(FastClusterExpansionCalculator):
+        pass
+
+    anchor = make_wl_atoms(n_au=16)
+
+    def fill(seed):
+        raise AssertionError("the search started")
+
+    with pytest.raises(ValueError, match="calculator_cls=.*<locals>"):
+        seed_window_configs(
+            cluster_expansion=make_wl_ce(),
+            moves=_MOVES,
+            windows=[(-50.0, 0.0), (-5.0, 50.0)],
+            counts=[1, 1],
+            energy_spacing=0.5,
+            bottom_anchor=anchor,
+            random_fill=fill,
+            random_seed=0,
+            calculator_cls=LocalCalculator,
         )

@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ase import Atoms
-from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer_moves import CustomWangLandauEnsemble, Move
 
 
@@ -24,7 +24,7 @@ def _in_band(e: float, lo: float | None, hi: float | None) -> bool:
 
 def confined_walk(
     start: Atoms,
-    calculator: ClusterExpansionCalculator,
+    calculator: BaseCalculator,
     moves: Sequence[tuple[Move, float]],
     *,
     lo: float | None,
