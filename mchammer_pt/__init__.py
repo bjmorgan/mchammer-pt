@@ -20,6 +20,7 @@ from .diagnostics import (
     round_trip_counts,
     swap_acceptance_rates,
 )
+from .fast_calculator import FastClusterExpansionCalculator
 from .history import ExchangeHistory, read_hdf5, write_hdf5
 from .parallel.backend import (
     CanonicalPool,
@@ -51,6 +52,7 @@ __all__ = [
     "ExchangeCallback",
     "ExchangeHistory",
     "ExchangePrinter",
+    "FastClusterExpansionCalculator",
     "MergeEvent",
     "ObservablePool",
     "ProcessPool",

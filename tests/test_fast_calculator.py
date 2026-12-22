@@ -1,0 +1,144 @@
+"""Tests for FastClusterExpansionCalculator, with icet's calculator as the reference."""
+
+from __future__ import annotations
+
+import logging
+
+import numpy as np
+import pytest
+from ase import Atoms
+from icet import ClusterExpansion
+from icet.input_output.logging_tools import logger
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.ensembles import CanonicalEnsemble
+
+from mchammer_pt import FastClusterExpansionCalculator
+
+from ._energy_fixtures import SYSTEMS, random_occupations
+
+
+def _copy(ce: ClusterExpansion) -> ClusterExpansion:
+    """A separate cluster expansion, for icet's calculator to prune."""
+    return ClusterExpansion(ce.get_cluster_space_copy(), ce.parameters.copy())
+
+
+class _ComparingCalculator(ClusterExpansionCalculator):
+    """icet's calculator, checking the fast one against every change asked of it."""
+
+    def __init__(self, structure: Atoms, ce: ClusterExpansion) -> None:
+        super().__init__(structure, _copy(ce))
+        self.fast = FastClusterExpansionCalculator(structure, ce)
+        self.n_compared = 0
+
+    def calculate_change(
+        self,
+        *,
+        sites: list[int],
+        current_occupations: list[int],
+        new_site_occupations: list[int],
+    ) -> float:
+        arguments = {
+            "sites": sites,
+            "current_occupations": current_occupations,
+            "new_site_occupations": new_site_occupations,
+        }
+        expected = super().calculate_change(**arguments)
+        assert self.fast.calculate_change(**arguments) == pytest.approx(
+            expected, rel=0, abs=1e-9
+        )
+        self.n_compared += 1
+        return expected
+
+
+def test_list_read_only_and_32_bit_occupations_agree():
+    system = SYSTEMS["rocksalt32"]
+    ce = system.cluster_expansion()
+    atoms = system.supercells()[1]
+    calculator = FastClusterExpansionCalculator(atoms, ce)
+    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+    rng = np.random.default_rng(1)
+    occupations = random_occupations(ce, atoms, rng)
+    sites = [0, 2]
+    new_species = random_occupations(ce, atoms, rng)[sites].tolist()
+    total = reference.calculate_total(occupations=occupations)
+    change = reference.calculate_change(
+        sites=sites,
+        current_occupations=occupations,
+        new_site_occupations=new_species,
+    )
+    read_only = occupations.copy()
+    read_only.flags.writeable = False
+
+    for form in (occupations.tolist(), read_only, occupations.astype(np.int32)):
+        assert calculator.calculate_total(occupations=form) == pytest.approx(total)
+        assert calculator.calculate_change(
+            sites=sites,
+            current_occupations=form,
+            new_site_occupations=new_species,
+        ) == pytest.approx(change)
+
+
+def test_caller_cluster_expansion_is_not_pruned(toy_ce, toy_atoms):
+    parameters = toy_ce.parameters.copy()
+    parameters[-1] = 0.0
+    ce = ClusterExpansion(toy_ce.get_cluster_space_copy(), parameters)
+    n_before = len(ce.parameters)
+
+    calculator = FastClusterExpansionCalculator(toy_atoms, ce)
+
+    assert calculator.cluster_expansion is ce
+    assert len(ce.parameters) == n_before
+
+
+def test_self_interacting_cell_logs_icets_warning(
+    toy_ce, toy_atoms, caplog, monkeypatch
+):
+    monkeypatch.setattr(logger, "propagate", True)
+    caplog.set_level(logging.WARNING)
+    system = SYSTEMS["fcc3"]
+    ce = system.cluster_expansion()
+    atoms = system.supercells()[0]
+
+    ClusterExpansionCalculator(atoms, _copy(ce))
+    FastClusterExpansionCalculator(atoms, ce)
+
+    assert len(caplog.records) == 2
+    expected, warning = caplog.records
+    assert warning.name == "icet"
+    assert warning.levelno == logging.WARNING
+    assert warning.getMessage() == expected.getMessage()
+
+    caplog.clear()
+    FastClusterExpansionCalculator(toy_atoms, toy_ce)
+    assert not caplog.records
+
+
+def test_sublattices_match_icet():
+    system = SYSTEMS["rocksalt32"]
+    ce = system.cluster_expansion()
+    atoms = system.supercells()[2]
+    calculator = FastClusterExpansionCalculator(atoms, ce)
+    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+
+    def described(sublattices):
+        return [(s.chemical_symbols, list(s.indices)) for s in sublattices]
+
+    assert described(calculator.sublattices) == described(reference.sublattices)
+
+
+@pytest.mark.parametrize("system", ["toy", "rocksalt32"])
+def test_every_change_proposed_in_a_canonical_run_matches_icet(
+    system, toy_ce, toy_atoms
+):
+    if system == "toy":
+        ce, atoms = toy_ce, toy_atoms
+    else:
+        ce = SYSTEMS[system].cluster_expansion()
+        atoms = SYSTEMS[system].supercells()[2]
+        atoms.numbers = random_occupations(ce, atoms, np.random.default_rng(1))
+    calculator = _ComparingCalculator(atoms, ce)
+    ensemble = CanonicalEnsemble(atoms, calculator, temperature=1000.0, random_seed=1)
+
+    ensemble.run(2000)
+
+    assert calculator.n_compared > 1000
