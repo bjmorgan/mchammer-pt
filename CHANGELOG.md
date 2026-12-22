@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-22
+
 ### Added
 
 - ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
@@ -18,7 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ``icet`` 4.0 or later is required. Checkpoints written with ``icet`` 3.2 can
   be resumed.
 - The ``custom-moves`` extra needs ``mchammer-moves>=0.7.0``, the first version
-  that works with ``icet`` 4.0.
+  that works with ``icet`` 4.0. It also fixes a bias in Wang-Landau runs with
+  custom moves (``CoordinatedCustomWangLandauEnsemble``): steps whose move
+  proposes nothing were not counted, which shifts the density of states if the
+  fraction of such steps varies with energy. A run resumed from an earlier
+  checkpoint keeps the shift it has already accumulated. The
+  ``mchammer-moves`` 0.7.0 changelog describes how to correct existing results.
 
 ### Fixed
 
