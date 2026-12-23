@@ -40,6 +40,14 @@ def make_wl_ce() -> ClusterExpansion:
     return ClusterExpansion(cluster_space=cs, parameters=parameters)
 
 
+def make_zero_term_wl_ce() -> ClusterExpansion:
+    """`make_wl_ce()` with the singlet parameter set to zero."""
+    ce = make_wl_ce()
+    parameters = np.array(ce.parameters)
+    parameters[1] = 0.0
+    return ClusterExpansion(ce.get_cluster_space_copy(), parameters)
+
+
 def make_wl_atoms(n_au: int = 8) -> Atoms:
     """2x2x2 supercell with `n_au` Au atoms and the rest Ag."""
     atoms = bulk("Au", "fcc", a=4.0, cubic=True).repeat((2, 2, 2))

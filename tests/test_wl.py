@@ -10,6 +10,7 @@ from tests._wl_fixtures import (
     distinct_in_window_pair,
     make_wl_atoms,
     make_wl_ce,
+    make_zero_term_wl_ce,
 )
 
 
@@ -1070,26 +1071,16 @@ def test_wl_pt_resume_rejects_mismatched_ce(tmp_path):
         WangLandauParallelTempering.resume(cp, cluster_expansion=different_ce)
 
 
-def _zero_term_wl_ce():
-    """`make_wl_ce()` with the singlet parameter set to zero."""
-    from icet import ClusterExpansion
-
-    ce = make_wl_ce()
-    parameters = np.array(ce.parameters)
-    parameters[1] = 0.0
-    return ClusterExpansion(ce.get_cluster_space_copy(), parameters)
-
-
 def _save_zero_term_wl_checkpoint(path):
     """Run a short two-window serial REWL with a zero term and save it."""
     from mchammer.calculators import ClusterExpansionCalculator
 
     e0 = float(
-        ClusterExpansionCalculator(make_wl_atoms(), _zero_term_wl_ce())
+        ClusterExpansionCalculator(make_wl_atoms(), make_zero_term_wl_ce())
         .calculate_total(occupations=make_wl_atoms().numbers)
     )
     pt = WangLandauParallelTempering(
-        cluster_expansion=_zero_term_wl_ce(),
+        cluster_expansion=make_zero_term_wl_ce(),
         atoms=[make_wl_atoms(), make_wl_atoms()],
         windows=[(None, e0 + 50.0), (e0 - 50.0, None)],
         energy_spacing=0.1,
@@ -1105,7 +1096,7 @@ def test_wl_pt_run_with_a_zero_term_resumes(tmp_path, resume):
     path = tmp_path / "wl.hdf5"
     _save_zero_term_wl_checkpoint(path)
     with getattr(WangLandauParallelTempering, resume)(
-        path, cluster_expansion=_zero_term_wl_ce()
+        path, cluster_expansion=make_zero_term_wl_ce()
     ) as resumed:
         resumed.run(n_cycles=2)
 
@@ -1119,14 +1110,14 @@ def test_wl_pt_unpruned_identity_is_accepted_and_kept(tmp_path, resume):
 
     path = tmp_path / "wl.hdf5"
     _save_zero_term_wl_checkpoint(path)
-    unpruned_hash = _hash_cluster_expansion(_zero_term_wl_ce())
+    unpruned_hash = _hash_cluster_expansion(make_zero_term_wl_ce())
     with h5py.File(path, "r+") as f:
         assert f["meta"].attrs["ce_identity"] != unpruned_hash
         f["meta"].attrs["ce_identity"] = unpruned_hash
 
     second_path = tmp_path / "second.hdf5"
     with getattr(WangLandauParallelTempering, resume)(
-        path, cluster_expansion=_zero_term_wl_ce()
+        path, cluster_expansion=make_zero_term_wl_ce()
     ) as resumed:
         resumed.run(n_cycles=2)
         resumed.save_checkpoint(second_path)
