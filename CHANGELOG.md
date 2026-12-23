@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change many sites, in canonical, Wang-Landau and window-seeding runs. Runs
   with the same seed give the same results, and existing checkpoints resume as
   before.
+- In supercells of 400 sites or more, the private ``_sites_by_species``
+  attribute of an ensemble's ``configuration`` holds numpy arrays instead of
+  lists. Custom moves and ensembles that read it must treat the arrays as
+  read-only, and join them with ``numpy.concatenate``: ``+`` adds the site
+  numbers together.
 - A pool class of your own passed as ``pool=`` needs a ``calculator_cls_fqn``
   property giving the fully qualified name of its calculator class.
 
