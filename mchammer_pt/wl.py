@@ -977,8 +977,9 @@ class WangLandauParallelTempering(BaseParallelTempering):
         and exchanges are proposed, but halving, entropy merging, and phase
         switching are all skipped. The density of states is unchanged.
 
-        Each ``run(n_cycles)`` call starts a fresh cycle segment independent of
-        the DOS run's cycle accounting.
+        Each ``run(n_cycles)`` call returns a history of its own cycles only.
+        Exchanges continue the DOS run's alternation between even and odd
+        pairs.
 
         Typical usage::
 
