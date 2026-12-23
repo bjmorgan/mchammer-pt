@@ -45,14 +45,14 @@ class FastClusterExpansionCalculator(BaseCalculator):  # type: ignore[misc]
                 "self-interaction, use a larger supercell or a "
                 "cluster space with shorter cutoffs."
             )
-        self._cluster_expansion = cluster_expansion
+        self._cluster_expansion = cluster_expansion.copy()
         cluster_space = cluster_expansion.get_cluster_space_copy()
         self._sublattices = cluster_space.get_sublattices(structure)
 
     @property
     def cluster_expansion(self) -> ClusterExpansion:
-        """Cluster expansion the calculator was set up from."""
-        return self._cluster_expansion
+        """Copy of the cluster expansion the calculator was set up from."""
+        return self._cluster_expansion.copy()
 
     @property
     def sublattices(self) -> Sublattices:

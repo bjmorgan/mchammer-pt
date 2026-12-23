@@ -129,16 +129,15 @@ def test_new_occupations_may_be_a_view_of_the_current_ones():
     )
 
 
-def test_caller_cluster_expansion_is_not_pruned(toy_ce, toy_atoms):
-    parameters = toy_ce.parameters.copy()
-    parameters[-1] = 0.0
-    ce = ClusterExpansion(toy_ce.get_cluster_space_copy(), parameters)
-    n_before = len(ce.parameters)
+def test_cluster_expansion_is_separate_from_the_callers(toy_ce, toy_atoms):
+    original = np.array(toy_ce.parameters)
+    calculator = FastClusterExpansionCalculator(toy_atoms, toy_ce)
 
-    calculator = FastClusterExpansionCalculator(toy_atoms, ce)
+    toy_ce.parameters[0] = 5.0
+    calculator.cluster_expansion.parameters[1] = 5.0
 
-    assert calculator.cluster_expansion is ce
-    assert len(ce.parameters) == n_before
+    np.testing.assert_array_equal(calculator.cluster_expansion.parameters, original)
+    np.testing.assert_array_equal(toy_ce.parameters[1:], original[1:])
 
 
 def test_self_interacting_cell_logs_icets_warning(toy_ce, toy_atoms, monkeypatch):
