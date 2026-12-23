@@ -144,6 +144,7 @@ def _validate_ce_identity(
 
 def _compute_ensemble_kwargs_hash(
     ensemble_kwargs: Mapping[str, Any] | None,
+    protocol: int = 4,
 ) -> str:
     """Best-effort stable hash of ensemble kwargs.
 
@@ -156,7 +157,8 @@ def _compute_ensemble_kwargs_hash(
     the check".
 
     Pickle is used purely as a stable serialiser for hashing — the
-    bytes are not stored anywhere and never unpickled.
+    bytes are not stored anywhere and never unpickled. The protocol is
+    fixed because pickle's default differs between Python versions.
 
     The empty dict and `None` produce the same hash so that
     `ensemble_kwargs=None` and `ensemble_kwargs={}` are
@@ -167,7 +169,7 @@ def _compute_ensemble_kwargs_hash(
         # `sorted(canonical.items())` makes the bytes order-independent
         # so callers passing the same kwargs in different insertion
         # orders get matching hashes.
-        payload = pickle.dumps(sorted(canonical.items()))
+        payload = pickle.dumps(sorted(canonical.items()), protocol=protocol)
     except (pickle.PicklingError, TypeError, AttributeError):
         # Common non-picklable cases: icet ClusterSpace/ClusterExpansion
         # (TypeError on copy), instances of locally-defined classes
@@ -188,6 +190,10 @@ def _validate_kwargs_hash(
 ) -> None:
     """Resume-side guard for the ensemble-kwargs hash.
 
+    Versions before 0.28.0 hashed with pickle's default protocol, which
+    is 4 up to Python 3.13 and 5 from Python 3.14. A hash made with
+    either protocol is accepted.
+
     Hard-error on a real mismatch (both sides hashed cleanly and
     differ). When either side returned the unpicklable-kwargs
     sentinel ``""``, the hash carries no information and the guard
@@ -204,7 +210,11 @@ def _validate_kwargs_hash(
     """
     expected = _compute_ensemble_kwargs_hash(ensemble_kwargs)
     saved = meta.get("ensemble_kwargs_hash", "")
-    if expected and saved and expected != saved:
+    accepted = (
+        expected,
+        _compute_ensemble_kwargs_hash(ensemble_kwargs, protocol=5),
+    )
+    if expected and saved and saved not in accepted:
         if not allow_mismatch:
             raise ValueError(
                 f"{path}: ensemble_kwargs hash mismatch. {caller} was "

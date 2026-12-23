@@ -646,6 +646,24 @@ def test_validate_kwargs_hash_warns_on_sentinel():
         )
 
 
+@pytest.mark.parametrize("protocol", [4, 5])
+def test_validate_kwargs_hash_accepts_either_default_pickle_protocol(protocol):
+    """Python 3.13 and earlier pickle with protocol 4, later versions with 5."""
+    import hashlib
+    import pickle
+
+    from mchammer_pt.checkpoint import _validate_kwargs_hash
+
+    kwargs = {"user_tag": "first"}
+    payload = pickle.dumps(sorted(kwargs.items()), protocol=protocol)
+    _validate_kwargs_hash(
+        "ckpt.h5",
+        {"ensemble_kwargs_hash": hashlib.sha256(payload).hexdigest()},
+        kwargs,
+        caller="resume",
+    )
+
+
 def test_validate_kwargs_hash_allow_mismatch_warns_instead_of_raising():
     """With `allow_mismatch=True`, a real hash mismatch (both sides hash
     cleanly and differ) is downgraded from `ValueError` to a `UserWarning`;

@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from an expansion with zero terms does not combine with a newly started run;
   a run resumed from the earlier checkpoint keeps its identity and does combine
   with it.
+- A checkpoint written with Python 3.13 or earlier can be resumed with Python
+  3.14 or later, and the other way round, without ``allow_kwargs_mismatch``.
+  The stored hash of ``ensemble_kwargs`` depended on pickle's default protocol,
+  which changed in Python 3.14.
 
 ## [0.27.1] - 2026-06-22
 
