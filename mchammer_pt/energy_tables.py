@@ -417,8 +417,18 @@ def _add_cluster(
 
 def _absorb_subsets(tables: dict[tuple[_Label, ...], np.ndarray]) -> None:
     """Add each table to one that covers all of its sites and more, if any."""
+    containing: dict[_Label, set[tuple[_Label, ...]]] = {}
+    for key in tables:
+        for label in key:
+            containing.setdefault(label, set()).add(key)
+    # In order of size, so that every larger table is still present.
     for labels in sorted(tables, key=len):
-        larger = next((other for other in tables if set(labels) < set(other)), None)
+        covering = (
+            set.intersection(*(containing[label] for label in labels))
+            if labels
+            else tables.keys()
+        )
+        larger = next((other for other in covering if len(other) > len(labels)), None)
         if larger is None:
             continue
         # Keys are sorted, so the shared axes are in the same order in both.
