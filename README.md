@@ -276,15 +276,9 @@ result) before trusting downstream thermodynamic averages.
 gives the same energies as icet's `ClusterExpansionCalculator`, to
 within rounding, for cluster expansions with any number of species.
 icet's calculator is the default. Use the fast one when energy
-evaluations or calculator memory limit a run, as with large supercells.
-On a laptop, for one walker on a 23,328-site supercell with mostly
-multi-site moves:
-
-|                                     | icet    | fast   |
-|-------------------------------------|---------|--------|
-| Time per Wang-Landau step           | 1370 us | 270 us |
-| Calculator set-up                   | 14 s    | 0.4 s  |
-| Extra peak memory during set-up     | 1.1 GB  | 10 MB  |
+evaluations limit a run, as with moves that change many sites. On a
+laptop, a Wang-Landau step on a 23,328-site supercell with mostly
+multi-site moves takes 210 us, against 310 us with icet's calculator.
 
 Choose it with `calculator_cls=`:
 

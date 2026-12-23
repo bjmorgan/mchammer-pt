@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - ``FastClusterExpansionCalculator`` gives the same energies as icet's
-  ``ClusterExpansionCalculator`` from lookup tables, with faster energy changes,
-  faster set-up and less memory.
+  ``ClusterExpansionCalculator`` from lookup tables, with faster energy
+  changes.
 - ``calculator_cls`` chooses the calculator, defaulting to icet's. It is
   accepted by ``CanonicalParallelTempering`` and
   ``WangLandauParallelTempering`` (constructors, ``process_pool`` and resume
