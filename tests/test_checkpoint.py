@@ -7,10 +7,17 @@ import types
 
 import numpy as np
 import pytest
+from mchammer.configuration_manager import ConfigurationManager
 from mchammer.data_containers.base_data_container import BaseDataContainer
 
-from mchammer_pt import completed_cycles
+from mchammer_pt import (
+    CanonicalParallelTempering,
+    WangLandauParallelTempering,
+    completed_cycles,
+)
 from mchammer_pt.replica import Replica
+from mchammer_pt.site_lists import DeferredSiteLists
+from tests._site_list_helpers import checkpoint_states, stock_site_lists
 
 
 def test_replica_restart_from_restores_per_replica_state(
@@ -441,15 +448,15 @@ def test_checkpoint_writer_rejects_non_positive_interval(toy_ce, toy_atoms, tmp_
         CheckpointWriter(tmp_path / "ckpt.h5", interval=-1, pt=pt)
 
 
-def test_resume_is_bit_identical(toy_ce, toy_atoms, tmp_path):
+def test_resume_is_bit_identical(toy_ce, large_atoms, tmp_path):
     """A:N + B:M, concatenated, equals a single-run-of-(N+M)."""
     from mchammer_pt import CanonicalParallelTempering
     from mchammer_pt.history import ExchangeHistory
 
-    pt_full = _short_pt(toy_ce, toy_atoms)
+    pt_full = _short_pt(toy_ce, large_atoms)
     history_full = pt_full.run(n_cycles=20)
 
-    pt_a = _short_pt(toy_ce, toy_atoms)
+    pt_a = _short_pt(toy_ce, large_atoms)
     history_a = pt_a.run(n_cycles=10)
     path = tmp_path / "ckpt.h5"
     pt_a.save_checkpoint(path)
@@ -473,6 +480,49 @@ def test_resume_is_bit_identical(toy_ce, toy_atoms, tmp_path):
     np.testing.assert_array_equal(
         combined.swap_accepted, history_full.swap_accepted
     )
+    assert checkpoint_states(pt_b) == checkpoint_states(pt_full)
+
+
+def _short_run(kind, ce, atoms):
+    """Build a two-replica run of either kind."""
+    if kind == "canonical":
+        return CanonicalParallelTempering(
+            cluster_expansion=ce,
+            atoms=atoms,
+            temperatures=[600.0, 900.0],
+            block_size=50,
+            random_seed=0,
+        )
+    return WangLandauParallelTempering(
+        cluster_expansion=ce,
+        atoms=[atoms, atoms],
+        windows=[(None, None), (None, None)],
+        energy_spacing=0.1,
+        block_size=50,
+        random_seed=0,
+    )
+
+
+@pytest.mark.parametrize("kind", ["canonical", "wang_landau"])
+def test_checkpoint_from_stock_lists_resumes_identically(
+    kind, toy_ce, large_atoms, tmp_path, monkeypatch
+):
+    path = tmp_path / "stock.h5"
+    with stock_site_lists(monkeypatch):
+        first = _short_run(kind, toy_ce, large_atoms)
+        first.run(n_cycles=4)
+        first.save_checkpoint(path)
+        stock = type(first).resume(path, cluster_expansion=toy_ce)
+    deferred = type(first).resume(path, cluster_expansion=toy_ce)
+    for run, expected in (
+        (stock, ConfigurationManager),
+        (deferred, DeferredSiteLists),
+    ):
+        for replica in run.pool.replicas:
+            assert type(replica.ensemble.configuration) is expected
+        run.run(n_cycles=4)
+
+    assert checkpoint_states(deferred) == checkpoint_states(stock)
 
 
 def test_resume_rejects_unknown_schema_version(toy_ce, toy_atoms, tmp_path):

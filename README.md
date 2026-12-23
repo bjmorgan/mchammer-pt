@@ -278,7 +278,7 @@ within rounding, for cluster expansions with any number of species.
 icet's calculator is the default. Use the fast one when energy
 evaluations limit a run, as with moves that change many sites. On a
 laptop, a Wang-Landau step on a 23,328-site supercell with mostly
-multi-site moves takes 210 us, against 310 us with icet's calculator.
+multi-site moves takes 38 us, against 140 us with icet's calculator.
 
 Choose it with `calculator_cls=`:
 

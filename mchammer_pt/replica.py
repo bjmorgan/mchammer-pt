@@ -35,6 +35,8 @@ from mchammer.observers.base_observer import (
     BaseObserver,
 )
 
+from .site_lists import install_deferred_site_lists
+
 _RESERVED_ENSEMBLE_KWARGS: frozenset[str] = frozenset(
     {"structure", "calculator", "temperature", "random_seed"}
 )
@@ -46,6 +48,10 @@ class Replica:
     The orchestrator holds a list of these. Each Replica knows its
     temperature, its current configuration, and how to advance itself;
     the orchestrator composes them into a parallel-tempering run.
+
+    In large supercells the ensemble's `ConfigurationManager` is replaced
+    by a `DeferredSiteLists`, unless `ensemble_cls` provides a subclass of
+    its own.
 
     Args:
         cluster_expansion: icet ClusterExpansion defining the energy.
@@ -118,6 +124,7 @@ class Replica:
                 random_seed=int(random_seed),
                 **extra,
             )
+            install_deferred_site_lists(self._ensemble)
             self._rng_state = random.getstate()
         finally:
             random.setstate(caller_state)
@@ -160,9 +167,9 @@ class Replica:
         keyed by species. mchammer's `_restart_ensemble` rebuilds
         this cache from current occupations in natural sublattice
         order, but the canonical-ensemble trial-step proposal
-        draws `random.choice` from a list built in the cache's
-        live order, so a freshly-rebuilt cache produces a
-        different proposal stream than the original run. Passing
+        draws a random position in these lists, so a
+        freshly-rebuilt cache produces a different proposal
+        stream than the original run. Passing
         the saved cache via ``sites_by_species`` overwrites the
         rebuilt cache to match the original order.
 
@@ -190,9 +197,8 @@ class Replica:
                 ``ConfigurationManager._sites_by_species`` cache
                 (one dict per sublattice, mapping atomic number to
                 ordered list of site indices). When supplied,
-                overwrites the rebuilt cache so the next
-                `random.choice`-driven proposal lands on the same
-                site as the original run.
+                overwrites the rebuilt cache so the next proposal
+                lands on the same site as the original run.
         """
         replica = cls(
             cluster_expansion=cluster_expansion,
@@ -235,8 +241,8 @@ class Replica:
             sites_by_species: saved
                 ``ConfigurationManager._sites_by_species`` cache.
                 When supplied, overwrites the rebuilt cache so the
-                next ``random.choice``-driven proposal lands on the
-                same site as the original run.
+                next proposal lands on the same site as the original
+                run.
         """
         # Swap in the saved container so `_restart_ensemble` reads
         # from it. mchammer reads `self.data_container._last_state`
@@ -377,10 +383,9 @@ class Replica:
             accepted_trials=self._ensemble._accepted_trials,
             random_state=self._rng_state,
         )
-        # Deep-copy to insulate the snapshot from later
-        # `update_occupations` calls that mutate the live cache.
-        # Cast numpy ints to Python ints so the JSON serialiser
-        # downstream can handle them.
+        # Deep-copy to insulate the snapshot from later changes to
+        # the live cache. The live lists are numpy arrays; the JSON
+        # serialiser downstream needs lists of Python ints.
         sites_by_species: list[dict[int, list[int]]] = [
             {
                 int(species): [int(s) for s in sites]

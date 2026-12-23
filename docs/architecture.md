@@ -116,6 +116,33 @@ mechanical:
   SET_ENTROPY, SET_PHASE), each parallelised across all walkers of
   all slots that need the corresponding action.
 
+## Site lists
+
+`mchammer`'s `ConfigurationManager` holds the occupations and, for each
+sublattice and species, a list of the sites holding that species. Every
+accepted move removes its sites from these lists one at a time, searching
+the lists for each, which is slow for large supercells and for moves that
+change many sites.
+
+`Replica`, `WangLandauReplica` and `confined_walk` replace it with a
+`DeferredSiteLists` as soon as the ensemble is built. This records which
+sites changed and updates the affected lists when they are next read, by a
+swap proposal or by a checkpoint. A few changed sites are moved one at a
+time; more than that are handled by rebuilding the lists in one pass.
+Supercells of fewer than 400 sites keep the `ConfigurationManager`, whose
+searches are then faster. So does an ensemble that sets up its own subclass
+of it.
+
+The order of the sites in each list is part of the state of a run. A swap
+proposal draws a random position in the lists, so the same random number
+picks a different site if the order is different. `DeferredSiteLists`
+therefore keeps the order that `ConfigurationManager` would give: sites that
+no move has touched come first, then the others in the order they were last
+touched. Runs with the same seed follow the same trajectory with either
+class, and a checkpoint written with one resumes identically with the other.
+Checkpoints store the lists because their order cannot be recovered from the
+occupations.
+
 ## Where to look
 
 - `mchammer_pt/wl_coordinator.py` -- the policy types
@@ -131,6 +158,8 @@ mechanical:
 - `mchammer_pt/parallel/processes.py` -- `ProcessWangLandauPool`.
 - `mchammer_pt/wl.py` -- `WangLandauParallelTempering`
   orchestrator.
+- `mchammer_pt/site_lists.py` -- `DeferredSiteLists` and
+  `install_deferred_site_lists`, which puts one on an ensemble.
 - `mchammer_pt/fast_calculator.py` -- `FastClusterExpansionCalculator`,
   the `mchammer` calculator interface to the energy tables.
 - `mchammer_pt/energy_tables.py` -- `EnergyTables`, which builds the lookup

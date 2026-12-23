@@ -44,3 +44,9 @@ def toy_atoms() -> Atoms:
     symbols[au_indices] = "Au"
     atoms.set_chemical_symbols(symbols.tolist())
     return atoms
+
+
+@pytest.fixture
+def large_atoms(toy_atoms: Atoms) -> Atoms:
+    """432 sites, enough for replicas to use `DeferredSiteLists`."""
+    return toy_atoms.repeat((1, 2, 2))

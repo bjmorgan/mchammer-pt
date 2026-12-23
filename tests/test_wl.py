@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from mchammer_pt.wl import WangLandauParallelTempering
+from tests._site_list_helpers import checkpoint_states
 from tests._wl_fixtures import (
     distinct_in_window_pair,
     make_wl_atoms,
@@ -520,15 +521,17 @@ def test_wl_pt_early_convergence_passes_effective_n_to_callbacks():
     assert received[0] == (0, 1)
 
 
-def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path):
+@pytest.mark.parametrize("repeat", [1, 3], ids=["32_sites", "864_sites"])
+def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path, repeat):
     """Checkpoint mid-run, resume, run M more cycles — bit-identical to a single run."""
     from mchammer_pt.wl import WangLandauParallelTempering
-    e0 = _initial_energy()
+    atoms = make_wl_atoms().repeat(repeat)
+    e0 = _initial_energy() * repeat**3
 
     def fresh():
         return WangLandauParallelTempering(
             cluster_expansion=make_wl_ce(),
-            atoms=[make_wl_atoms(), make_wl_atoms()],
+            atoms=[atoms, atoms],
             windows=[(None, e0 + 50.0), (e0 - 50.0, None)],
             energy_spacing=0.1,
             block_size=10,
@@ -549,16 +552,9 @@ def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path):
     )
     pt_b.run(n_cycles=2)
 
-    # The bit-identical contract: configurations and energies after
-    # the split match the reference at the matching cycle.
-    np.testing.assert_array_equal(
-        pt_ref.pool.current_occupations(0),
-        pt_b.pool.current_occupations(0),
-    )
-    np.testing.assert_array_equal(
-        pt_ref.pool.current_occupations(1),
-        pt_b.pool.current_occupations(1),
-    )
+    # The bit-identical contract: everything a checkpoint holds, and the
+    # energies, match the reference at the matching cycle.
+    assert checkpoint_states(pt_b) == checkpoint_states(pt_ref)
     np.testing.assert_allclose(
         pt_ref.pool.current_energies(),
         pt_b.pool.current_energies(),
