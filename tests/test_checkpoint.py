@@ -231,6 +231,7 @@ def test_orchestrator_state_round_trips(tmp_path):
         orchestrator_state={
             "replica_labels": np.array([2, 0, 3, 1], dtype=np.int64),
             "rng_state": rng_state_json,
+            "cycles_completed": 7,
         },
     )
 
@@ -239,6 +240,7 @@ def test_orchestrator_state_round_trips(tmp_path):
         loaded["replica_labels"], np.array([2, 0, 3, 1])
     )
     assert loaded["rng_state"] == rng_state_json
+    assert loaded["cycles_completed"] == 7
 
 
 def _short_pt(toy_ce, toy_atoms, **overrides):
@@ -619,6 +621,38 @@ def test_resume_process_pool_round_trips(toy_ce, toy_atoms, tmp_path):
     assert history_b.swap_attempted.tolist() == [2, 3]
 
 
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_resume_counts_cycles_and_not_pool_steps(
+    toy_ce, toy_atoms, tmp_path, resume
+):
+    """Steps taken by the pool before the first cycle do not shift the pairs."""
+    pt = _short_pt(toy_ce, toy_atoms)
+    pt.pool.advance_all(pt._block_size)
+    pt.run(n_cycles=2)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+
+    resumed = getattr(CanonicalParallelTempering, resume)(
+        path, cluster_expansion=toy_ce
+    )
+    with resumed:
+        assert resumed.run(n_cycles=1).swap_attempted.tolist() == [1, 0]
+
+
+def test_resume_without_a_stored_cycle_count_infers_it(toy_ce, toy_atoms, tmp_path):
+    import h5py
+
+    pt = _short_pt(toy_ce, toy_atoms)
+    pt.run(n_cycles=3)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+    with h5py.File(path, "r+") as f:
+        del f["orchestrator/cycles_completed"]
+
+    resumed = CanonicalParallelTempering.resume(path, cluster_expansion=toy_ce)
+    assert resumed.run(n_cycles=1).swap_attempted.tolist() == [0, 1]
+
+
 def test_resume_rejects_mismatched_ce(toy_ce, toy_atoms, toy_cluster_space, tmp_path):
     """Resuming with a different CE raises with a clear message."""
     from icet import ClusterExpansion
@@ -946,10 +980,10 @@ def test_completed_cycles_tolerates_off_block_laggard():
     assert completed_cycles(containers, block_size=10) == 10
 
 
-def test_completed_cycles_floor_divides_off_block_max():
-    # Full mid-block convergence can leave even the max step off-block;
-    # floor division yields the number of complete cycles.
-    assert completed_cycles([_stub(95)], block_size=10) == 9
+def test_completed_cycles_counts_the_cycle_of_an_off_block_max():
+    # When the last walkers converge mid-block, the cycle they stop in still
+    # runs to its end.
+    assert completed_cycles([_stub(95)], block_size=10) == 10
 
 
 def test_completed_cycles_rejects_empty():
@@ -991,7 +1025,7 @@ def test_completed_cycles_round_trips_a_real_checkpoint(tmp_path):
 
 def test_completed_cycles_handles_real_off_block_freeze():
     """A mid-block-converged walker freezes off a block boundary in icet's
-    chunked run loop; completed_cycles must return the floor count, not raise.
+    chunked run loop; completed_cycles counts the cycle it stopped in.
 
     icet's ``BaseEnsemble.run(block)`` advances in ``observer_interval``
     chunks and checks ``_terminate_sampling()`` at each boundary. When
@@ -1052,8 +1086,7 @@ def test_completed_cycles_handles_real_off_block_freeze():
 
     replica.refresh_last_state()
     container = ensemble._data_container
-    # Floor of the off-block step, and crucially: no ValueError.
-    assert completed_cycles([container], block) == 2
+    assert completed_cycles([container], block) == 3
 
 
 def test_checkpoint_trims_padded_history_to_cycles_in_segment(tmp_path):

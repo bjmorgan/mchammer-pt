@@ -19,11 +19,11 @@ from .base import BaseParallelTempering
 from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
+    _restored_cycles_completed,
     _validate_ce_identity,
     _validate_kwargs_hash,
     _warn_if_calculator_differs,
     _write_checkpoint,
-    completed_cycles,
 )
 from .history import ExchangeHistory, MetaValue
 from .parallel._imports import class_fqn
@@ -436,7 +436,9 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 orchestrator_state["replica_labels"], dtype=np.int64
             ),
             rng_state=str(orchestrator_state["rng_state"]),
-            cycles_completed=completed_cycles(containers, block_size),
+            cycles_completed=_restored_cycles_completed(
+                orchestrator_state, containers, block_size
+            ),
         )
         return pt
 
@@ -555,7 +557,9 @@ class CanonicalParallelTempering(BaseParallelTempering):
                     orchestrator_state["replica_labels"], dtype=np.int64
                 ),
                 rng_state=str(orchestrator_state["rng_state"]),
-                cycles_completed=completed_cycles(containers, block_size),
+                cycles_completed=_restored_cycles_completed(
+                    orchestrator_state, containers, block_size
+                ),
             )
         except BaseException:
             pt._pool.shutdown()

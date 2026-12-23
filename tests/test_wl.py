@@ -690,6 +690,33 @@ def test_wl_pt_resume_slots_are_bare_replicas(tmp_path):
         assert isinstance(slot, WangLandauReplica)
 
 
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_wl_pt_resume_counts_cycles_after_convergence(tmp_path, resume):
+    """Cycles run once every walker has converged take no MC steps."""
+    from mchammer_pt.wl import WangLandauParallelTempering
+    pt = WangLandauParallelTempering(
+        cluster_expansion=make_wl_ce(),
+        atoms=[make_wl_atoms(), make_wl_atoms()],
+        windows=[(None, None), (None, None)],
+        energy_spacing=0.1,
+        block_size=10,
+        random_seed=0,
+    )
+    pt.run(n_cycles=1)
+    for replica in pt._pool._replicas:
+        replica._ensemble._converged = True
+    pt.run(n_cycles=1)
+    path = tmp_path / "wl.hdf5"
+    pt.save_checkpoint(path)
+
+    resumed = getattr(WangLandauParallelTempering, resume)(
+        path, cluster_expansion=make_wl_ce()
+    )
+    with resumed:
+        # The third cycle attempts the even pairs.
+        assert resumed.run(n_cycles=1).swap_attempted.tolist() == [1]
+
+
 def test_wl_pt_resume_process_pool_round_trips(tmp_path):
     """Checkpoint, resume into a process pool, continue running.
 
