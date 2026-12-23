@@ -10,8 +10,8 @@ from __future__ import annotations
 import numpy as np
 from ase import Atoms
 
-# Largest distance, in Angstrom, at which two cell vectors or positions agree.
-_TOLERANCE = 1e-3
+# Distance, in Angstrom, within which two cell vectors or positions always agree.
+_MIN_TOLERANCE = 1e-3
 
 
 class SupercellSites:
@@ -32,18 +32,27 @@ class SupercellSites:
     offset: np.ndarray
     n_cells: int
 
-    def __init__(self, structure: Atoms, primitive: Atoms) -> None:
+    def __init__(
+        self,
+        structure: Atoms,
+        primitive: Atoms,
+        position_tolerance: float = _MIN_TOLERANCE,
+    ) -> None:
         """Match the sites of `structure` to those of `primitive`.
 
         Args:
             structure: a supercell of `primitive`, with its atoms in any order.
             primitive: the primitive cell.
+            position_tolerance: largest distance, in Angstrom, at which two
+                cell vectors or positions agree. Values below 0.001 are raised
+                to it.
 
         Raises:
             ValueError: if the cell of `structure` is not a multiple of the
                 primitive cell, or its atoms do not occupy every site of that
                 supercell exactly once.
         """
+        tolerance = max(position_tolerance, _MIN_TOLERANCE)
         cell = structure.cell.array
         primitive_cell = primitive.cell.array
         inverse = np.linalg.inv(primitive_cell)
@@ -52,7 +61,7 @@ class SupercellSites:
         transformation = np.rint(cell @ inverse).astype(np.int64)
         determinant = round(np.linalg.det(transformation))
         mismatch = np.linalg.norm(transformation @ primitive_cell - cell, axis=1)
-        if determinant == 0 or mismatch.max() > _TOLERANCE:
+        if determinant == 0 or mismatch.max() > tolerance:
             raise ValueError(
                 "the cell of the structure is not a multiple of the primitive cell"
             )
@@ -68,7 +77,7 @@ class SupercellSites:
             shift = scaled - basis
             nearest = np.rint(shift)
             distance = np.linalg.norm((shift - nearest) @ primitive_cell, axis=1)
-            matched = distance < _TOLERANCE
+            matched = distance < tolerance
             self.primitive_site[matched] = j
             self.offset[matched] = nearest[matched]
 

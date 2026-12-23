@@ -9,7 +9,7 @@ from functools import cache
 import numpy as np
 import pytest
 from ase import Atoms
-from ase.build import fcc111
+from ase.build import bulk, fcc111
 from icet import ClusterExpansion, ClusterSpace
 from mchammer.calculators import ClusterExpansionCalculator
 
@@ -151,6 +151,17 @@ def test_shuffled_atoms_match_icet() -> None:
     atoms = system.primitive.repeat(3)
     atoms = atoms[np.random.default_rng(4).permutation(len(atoms))]
     model = _model(atoms, system.cluster_expansion())
+    _check_changes(model)
+    _check_totals(model)
+
+
+def test_displaced_atoms_within_icets_tolerance_match_icet() -> None:
+    primitive = bulk("NaCl", "rocksalt", a=4.0)
+    cs = ClusterSpace(primitive, [4.1], [["Na", "K"], ["Cl", "Br"]], symprec=0.01)
+    ce = ClusterExpansion(cs, np.random.default_rng(0).normal(size=len(cs)))
+    atoms = primitive.repeat(4)
+    atoms.positions += np.random.default_rng(1).uniform(-2e-3, 2e-3, (len(atoms), 3))
+    model = _model(atoms, ce)
     _check_changes(model)
     _check_totals(model)
 

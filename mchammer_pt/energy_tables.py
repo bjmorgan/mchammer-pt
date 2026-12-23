@@ -168,7 +168,11 @@ class EnergyTables:
         """
         cluster_space = cluster_expansion.get_cluster_space_copy()
         parameters = np.asarray(cluster_expansion.parameters)
-        sites = SupercellSites(structure, cluster_space.primitive_structure)
+        sites = SupercellSites(
+            structure,
+            cluster_space.primitive_structure,
+            cluster_space.position_tolerance,
+        )
         species = _allowed_species(cluster_space)
         clusters = _clusters(cluster_space, parameters, species)
         surroundings = [_surroundings(j, clusters, sites) for j in range(len(species))]
