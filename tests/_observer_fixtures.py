@@ -135,11 +135,9 @@ def stateful_counter_factory(replica: Replica) -> BaseObserver:
 def cluster_count_factory(replica: Replica) -> BaseObserver:
     """Factory using icet objects only available inside the worker.
 
-    Loads a fresh ``ClusterExpansion`` from
-    ``replica.cluster_expansion_path`` so the cluster space is
-    untouched by the calculator. The structure reference comes from
-    the live ensemble (``replica.ensemble.structure``) — that's
-    safe; only the cluster space gets mutated.
+    Loads the ``ClusterExpansion`` from
+    ``replica.cluster_expansion_path``, since a ``ClusterSpace`` does not
+    pickle. The structure comes from the live ensemble.
     """
     from icet import ClusterExpansion  # type: ignore[import-untyped]
     from mchammer.observers import ClusterCountObserver  # type: ignore[import-untyped]

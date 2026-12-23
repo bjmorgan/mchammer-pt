@@ -274,9 +274,7 @@ class Replica:
         Returns ``None`` if no path was supplied. Factories whose
         constructors take a ``ClusterSpace`` or ``ClusterExpansion``
         should reload via
-        ``ClusterExpansion.read(replica.cluster_expansion_path)``;
-        reading from disk yields a fresh ``ClusterSpace`` independent
-        of the calculator's mutated copy.
+        ``ClusterExpansion.read(replica.cluster_expansion_path)``.
         """
         return self._cluster_expansion_path
 

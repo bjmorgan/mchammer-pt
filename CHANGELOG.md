@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.28.0] - 2026-12-23
+
+### Added
+
+- ``mchammer_pt.analysis.field.field_map`` folds the per-pixel means of an
+  array-valued observable, as returned by ``reweight_observables``, into a
+  ``(n_T, *shape)`` canonical field map.
+
+### Changed
+
+- ``icet`` 4.0 or later is required. Checkpoints written with ``icet`` 3.2 can
+  be resumed.
+- The ``custom-moves`` extra needs ``mchammer-moves>=0.7.0``, the first version
+  that works with ``icet`` 4.0. It also fixes a bias in Wang-Landau runs with
+  custom moves (``CoordinatedCustomWangLandauEnsemble``): steps whose move
+  proposes nothing were not counted, which shifts the density of states if the
+  fraction of such steps varies with energy. A run resumed from an earlier
+  checkpoint keeps the shift it has already accumulated. The
+  [mchammer-moves 0.7.0 changelog](https://github.com/bjmorgan/mchammer-moves/blob/v0.7.0/CHANGELOG.md)
+  describes when existing results can be corrected.
+
+### Fixed
+
+- A checkpoint identifies its cluster expansion by the non-zero terms only, so
+  a run with zero-parameter terms in its expansion can be resumed. Resuming
+  accepts existing checkpoints, and a resumed run keeps the identity stored in
+  the file it resumed from. ``mchammer-pt-reassemble`` compares stored
+  identities directly, so a piece written by an earlier version's process pool
+  from an expansion with zero terms does not combine with a newly started run;
+  a run resumed from the earlier checkpoint keeps its identity and does combine
+  with it.
+- A checkpoint written with Python 3.13 or earlier can be resumed with Python
+  3.14 or later, and the other way round, without ``allow_kwargs_mismatch``.
+  The stored hash of ``ensemble_kwargs`` depended on pickle's default protocol,
+  which changed in Python 3.14.
+
 ## [0.27.1] - 2026-06-22
 
 ### Changed

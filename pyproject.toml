@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mchammer-pt"
-version = "0.27.1"
+version = "0.28.0"
 description = "Replica-exchange orchestrators for mchammer: canonical parallel tempering and multi-walker replica-exchange Wang-Landau"
 readme = "README.md"
 authors = [
@@ -18,7 +18,7 @@ dependencies = [
     "pandas",
     "scipy",
     "ase",
-    "icet>=3.2",
+    "icet>=4.0",
     "h5py",
 ]
 classifiers = [
@@ -32,7 +32,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-custom-moves = ["mchammer-moves>=0.6.0"]
+custom-moves = ["mchammer-moves>=0.7.0"]
 dev = [
     "pytest",
     "mypy",

@@ -17,6 +17,7 @@ from .base import BaseParallelTempering
 from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
+    _validate_ce_identity,
     _validate_kwargs_hash,
     _write_checkpoint,
 )
@@ -329,15 +330,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 f"mchammer-pt understands '4' and '5' only. For v3 "
                 f"checkpoints, resume with mchammer-pt 0.9.0 or earlier."
             )
-        expected_ce_identity = _compute_ce_identity(cluster_expansion)
-        if meta["ce_identity"] != expected_ce_identity:
-            raise ValueError(
-                f"{path}: CE identity mismatch. The checkpoint was "
-                f"written against a different cluster_expansion than "
-                f"the one supplied. Use `pt.final_configurations()` "
-                f"plus a fresh orchestrator if you intend to continue "
-                f"under a different CE."
-            )
+        _validate_ce_identity(path, meta, cluster_expansion)
         expected_ensemble_fqn = (
             f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
         )
@@ -404,12 +397,13 @@ class CanonicalParallelTempering(BaseParallelTempering):
             random_seed=random_seed,
             pool=pool,
         )
-        # Preserve fidelity for users who custom-supplied non-default
-        # ensemble kwargs: re-stamp the identity hashes from the
-        # loaded checkpoint (the constructor recomputes them from the
-        # supplied kwargs, which already passed validation above).
+        # Re-stamp the identity hashes from the loaded checkpoint, so that
+        # later checkpoints of this run match the one it resumed from (the
+        # constructor recomputes them from the supplied arguments, which
+        # already passed validation above).
         # ``meta`` values are typed as the ``MetaValue`` union; cast
         # to the concrete types we know each field carries.
+        pt._ce_identity = str(meta["ce_identity"])
         pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
         pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
 
@@ -469,15 +463,7 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 f"mchammer-pt understands '4' and '5' only. For v3 "
                 f"checkpoints, resume with mchammer-pt 0.9.0 or earlier."
             )
-        expected_ce_identity = _compute_ce_identity(cluster_expansion)
-        if meta["ce_identity"] != expected_ce_identity:
-            raise ValueError(
-                f"{path}: CE identity mismatch. The checkpoint was "
-                f"written against a different cluster_expansion than "
-                f"the one supplied. Use `pt.final_configurations()` "
-                f"plus a fresh orchestrator if you intend to continue "
-                f"under a different CE."
-            )
+        _validate_ce_identity(path, meta, cluster_expansion)
         expected_ensemble_fqn = (
             f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
         )
@@ -533,9 +519,10 @@ class CanonicalParallelTempering(BaseParallelTempering):
                 containers, replica_extras
             )
 
-            # Re-stamp identity hashes from the loaded checkpoint so
-            # users custom-supplying non-default kwargs see preserved
-            # identity rather than the constructor's recompute.
+            # Re-stamp the identity hashes from the loaded checkpoint, so
+            # that later checkpoints of this run match the one it resumed
+            # from rather than the constructor's recompute.
+            pt._ce_identity = str(meta["ce_identity"])
             pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
             pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
 

@@ -248,6 +248,69 @@ def _short_pt(toy_ce, toy_atoms, **overrides):
     )
 
 
+def _zero_term_ce(toy_cluster_space):
+    """An expansion with one zero parameter."""
+    from icet import ClusterExpansion
+
+    parameters = np.full(len(toy_cluster_space), 0.05)
+    parameters[1] = 0.0
+    return ClusterExpansion(toy_cluster_space, parameters)
+
+
+def test_ce_identity_is_the_same_before_and_after_pruning(toy_cluster_space):
+    from mchammer_pt.checkpoint import _compute_ce_identity
+
+    ce = _zero_term_ce(toy_cluster_space)
+    before = _compute_ce_identity(ce)
+    assert len(ce.parameters) == len(toy_cluster_space)
+    ce.prune()
+    assert _compute_ce_identity(ce) == before
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_run_with_a_zero_term_resumes(
+    toy_cluster_space, toy_atoms, tmp_path, resume
+):
+    from mchammer_pt import CanonicalParallelTempering
+
+    pt = _short_pt(_zero_term_ce(toy_cluster_space), toy_atoms)
+    pt.run(n_cycles=2)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+    with getattr(CanonicalParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_ce(toy_cluster_space)
+    ) as resumed:
+        resumed.run(n_cycles=2)
+
+
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_unpruned_identity_is_accepted_and_kept(
+    toy_cluster_space, toy_atoms, tmp_path, resume
+):
+    import h5py
+
+    from mchammer_pt import CanonicalParallelTempering
+    from mchammer_pt.checkpoint import _hash_cluster_expansion
+    from mchammer_pt.history import read_hdf5
+
+    pt = _short_pt(_zero_term_ce(toy_cluster_space), toy_atoms)
+    pt.run(n_cycles=2)
+    path = tmp_path / "ckpt.h5"
+    pt.save_checkpoint(path)
+    unpruned_hash = _hash_cluster_expansion(_zero_term_ce(toy_cluster_space))
+    with h5py.File(path, "r+") as f:
+        assert f["meta"].attrs["ce_identity"] != unpruned_hash
+        f["meta"].attrs["ce_identity"] = unpruned_hash
+
+    second_path = tmp_path / "second.h5"
+    with getattr(CanonicalParallelTempering, resume)(
+        path, cluster_expansion=_zero_term_ce(toy_cluster_space)
+    ) as resumed:
+        resumed.run(n_cycles=2)
+        resumed.save_checkpoint(second_path)
+    assert read_hdf5(second_path)[2]["ce_identity"] == unpruned_hash
+
+
 def test_save_checkpoint_writes_a_valid_resumable_file(toy_ce, toy_atoms, tmp_path):
     """`pt.save_checkpoint(path)` writes the schema fields the resume path
     requires."""
@@ -581,6 +644,24 @@ def test_validate_kwargs_hash_warns_on_sentinel():
             ensemble_kwargs={"thing": _Local()},
             caller="resume",
         )
+
+
+@pytest.mark.parametrize("protocol", [4, 5])
+def test_validate_kwargs_hash_accepts_either_default_pickle_protocol(protocol):
+    """Python 3.13 and earlier pickle with protocol 4, later versions with 5."""
+    import hashlib
+    import pickle
+
+    from mchammer_pt.checkpoint import _validate_kwargs_hash
+
+    kwargs = {"user_tag": "first"}
+    payload = pickle.dumps(sorted(kwargs.items()), protocol=protocol)
+    _validate_kwargs_hash(
+        "ckpt.h5",
+        {"ensemble_kwargs_hash": hashlib.sha256(payload).hexdigest()},
+        kwargs,
+        caller="resume",
+    )
 
 
 def test_validate_kwargs_hash_allow_mismatch_warns_instead_of_raising():

@@ -380,8 +380,7 @@ class _ObserverAttach(Protocol):
         therefore cannot travel via `attach_observer` or
         `attach_observer_class`. The factory should reload the CE
         from disk via
-        ``ClusterExpansion.read(replica.cluster_expansion_path)``,
-        which yields an unmutated ``ClusterSpace``.
+        ``ClusterExpansion.read(replica.cluster_expansion_path)``.
         """
         ...
 

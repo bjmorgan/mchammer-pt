@@ -25,6 +25,7 @@ from .base import BaseParallelTempering
 from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
+    _validate_ce_identity,
     _write_checkpoint,
 )
 from .history import ExchangeHistory, MetaValue
@@ -741,9 +742,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
 
         _, containers, meta = read_hdf5(path)
         _validate_wl_schema_version(path, meta.get("schema_version"))
-        expected_ce_identity = _compute_ce_identity(cluster_expansion)
-        if meta["ce_identity"] != expected_ce_identity:
-            raise ValueError(f"{path}: CE identity mismatch.")
+        _validate_ce_identity(path, meta, cluster_expansion)
         expected_ensemble_fqn = (
             f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
         )
@@ -915,6 +914,9 @@ class WangLandauParallelTempering(BaseParallelTempering):
             one_over_t_entry=one_over_t_entry,
             n_walkers_per_window=walkers_per_window,
         )
+        # Keep the stored identities, so that later checkpoints of this run
+        # match the one it resumed from.
+        pt._ce_identity = str(meta["ce_identity"])
         pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
         pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
         pt._replica_labels = _restored_replica_labels(
@@ -1095,9 +1097,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
 
         _, containers, meta = read_hdf5(path)
         _validate_wl_schema_version(path, meta.get("schema_version"))
-        expected_ce_identity = _compute_ce_identity(cluster_expansion)
-        if meta["ce_identity"] != expected_ce_identity:
-            raise ValueError(f"{path}: CE identity mismatch.")
+        _validate_ce_identity(path, meta, cluster_expansion)
         expected_ensemble_fqn = (
             f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
         )
@@ -1212,6 +1212,9 @@ class WangLandauParallelTempering(BaseParallelTempering):
                     reconstruct_stall_state(ffh_keys, entries)
                 )
                 offset += nw
+            # Keep the stored identities, so that later checkpoints of this
+            # run match the one it resumed from.
+            pt._ce_identity = str(meta["ce_identity"])
             pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
             pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
             pt._replica_labels = _restored_replica_labels(

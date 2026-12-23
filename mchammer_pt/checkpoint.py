@@ -55,15 +55,24 @@ from .history import ExchangeHistory, MetaValue
 
 
 def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
-    """SHA-256 hex digest of an icet `ClusterExpansion`.
+    """Identity of a cluster expansion, determined by its non-zero terms.
+
+    Zero-parameter terms do not contribute to the energy, so they do not
+    affect the identity.
+    """
+    pruned = cluster_expansion.copy()
+    pruned.prune()
+    return _hash_cluster_expansion(pruned)
+
+
+def _hash_cluster_expansion(cluster_expansion: ClusterExpansion) -> str:
+    """SHA-256 hex digest of an icet `ClusterExpansion` as it stands.
 
     Builds a stable canonical byte representation from public
     `ClusterExpansion` attributes — orbit topology and parameters
     via `to_dataframe().to_csv()`, plus chemistry, cutoffs, and the
     primitive structure (cell, atomic numbers, scaled positions,
-    PBC) — and hashes it. Computed once at orchestrator construction
-    time and stored on the orchestrator; every checkpoint write
-    reuses the cached value.
+    PBC) — and hashes it.
 
     Note: `ClusterExpansion.write` would have been a more direct
     serialiser to hash, but its `.ce` tar archive embeds an `mtime`
@@ -92,8 +101,50 @@ def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
     return digest.hexdigest()
 
 
+def _validate_ce_identity(
+    path: Path | str,
+    meta: dict[str, MetaValue],
+    cluster_expansion: ClusterExpansion,
+) -> None:
+    """Check a supplied cluster expansion against a checkpoint's identity.
+
+    A checkpoint may hold the identity of the non-zero terms
+    (`_compute_ce_identity`) or a hash of the expansion including its
+    zero terms (`_hash_cluster_expansion`); either is accepted.
+
+    Versions before 0.28.0 hashed the expansion as it stood. With icet
+    3.2, whose calculator removed zero terms from the caller's
+    expansion, serial runs therefore stored a hash without the zero
+    terms. Process-pool runs normally stored one with them, because
+    their calculators are built in the worker processes.
+
+    Args:
+        path: Checkpoint file, named in the error message.
+        meta: Checkpoint metadata holding ``ce_identity``.
+        cluster_expansion: Expansion supplied to the resume call.
+
+    Raises:
+        ValueError: if neither hash matches the saved identity.
+    """
+    saved = meta["ce_identity"]
+    if saved == _compute_ce_identity(cluster_expansion):
+        return
+    if saved == _hash_cluster_expansion(cluster_expansion):
+        return
+    raise ValueError(
+        f"{path}: CE identity mismatch. The checkpoint was "
+        f"written against a different cluster_expansion than "
+        f"the one supplied. If the supplied expansion has been "
+        f"pruned, supply the unpruned original. "
+        f"Use `pt.final_configurations()` "
+        f"plus a fresh orchestrator if you intend to continue "
+        f"under a different CE."
+    )
+
+
 def _compute_ensemble_kwargs_hash(
     ensemble_kwargs: Mapping[str, Any] | None,
+    protocol: int = 4,
 ) -> str:
     """Best-effort stable hash of ensemble kwargs.
 
@@ -106,7 +157,8 @@ def _compute_ensemble_kwargs_hash(
     the check".
 
     Pickle is used purely as a stable serialiser for hashing — the
-    bytes are not stored anywhere and never unpickled.
+    bytes are not stored anywhere and never unpickled. The protocol is
+    fixed because pickle's default differs between Python versions.
 
     The empty dict and `None` produce the same hash so that
     `ensemble_kwargs=None` and `ensemble_kwargs={}` are
@@ -117,7 +169,7 @@ def _compute_ensemble_kwargs_hash(
         # `sorted(canonical.items())` makes the bytes order-independent
         # so callers passing the same kwargs in different insertion
         # orders get matching hashes.
-        payload = pickle.dumps(sorted(canonical.items()))
+        payload = pickle.dumps(sorted(canonical.items()), protocol=protocol)
     except (pickle.PicklingError, TypeError, AttributeError):
         # Common non-picklable cases: icet ClusterSpace/ClusterExpansion
         # (TypeError on copy), instances of locally-defined classes
@@ -138,6 +190,10 @@ def _validate_kwargs_hash(
 ) -> None:
     """Resume-side guard for the ensemble-kwargs hash.
 
+    Versions before 0.28.0 hashed with pickle's default protocol, which
+    is 4 up to Python 3.13 and 5 from Python 3.14. A hash made with
+    either protocol is accepted.
+
     Hard-error on a real mismatch (both sides hashed cleanly and
     differ). When either side returned the unpicklable-kwargs
     sentinel ``""``, the hash carries no information and the guard
@@ -154,7 +210,11 @@ def _validate_kwargs_hash(
     """
     expected = _compute_ensemble_kwargs_hash(ensemble_kwargs)
     saved = meta.get("ensemble_kwargs_hash", "")
-    if expected and saved and expected != saved:
+    accepted = (
+        expected,
+        _compute_ensemble_kwargs_hash(ensemble_kwargs, protocol=5),
+    )
+    if expected and saved and saved not in accepted:
         if not allow_mismatch:
             raise ValueError(
                 f"{path}: ensemble_kwargs hash mismatch. {caller} was "
