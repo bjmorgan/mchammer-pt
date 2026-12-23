@@ -34,9 +34,7 @@ class FastClusterExpansionCalculator(BaseCalculator):  # type: ignore[misc]
             name: human-readable name of the calculator.
 
         Raises:
-            ValueError: if `structure` is not a supercell of the primitive cell,
-                or a merged orbit has a cluster that allows a species its
-                representative cluster does not.
+            ValueError: if `structure` is not a supercell of the primitive cell.
         """
         super().__init__(name=name)
         self._tables = EnergyTables(structure, cluster_expansion)
@@ -71,10 +69,11 @@ class FastClusterExpansionCalculator(BaseCalculator):  # type: ignore[misc]
             The energy of the supercell.
 
         Raises:
-            ValueError: if `occupations` has the wrong length, or holds a
-                species that is not allowed on its site.
+            ValueError: if `occupations` has the wrong length, holds anything
+                but integers, or holds a species that is not allowed on its
+                site.
         """
-        return self._tables.total(_writeable_int64(occupations))
+        return self._tables.total(_writeable_int64(occupations, "occupations"))
 
     def calculate_change(
         self,
@@ -94,20 +93,35 @@ class FastClusterExpansionCalculator(BaseCalculator):  # type: ignore[misc]
             The change in the total energy.
 
         Raises:
-            ValueError: if an array has the wrong length, a site is out of
-                range, or a changed site or one of its neighbours holds or is
-                given a species that is not allowed on it.
+            ValueError: if an array has the wrong length or holds anything but
+                integers, a site is out of range, or a changed site or one of
+                its neighbours holds or is given a species that is not allowed
+                on it.
         """
         return self._tables.change(
-            _writeable_int64(current_occupations),
-            np.asarray(sites, dtype=np.int64),
-            np.asarray(new_site_occupations, dtype=np.int64),
+            _writeable_int64(current_occupations, "current_occupations"),
+            _int64(sites, "sites"),
+            _int64(new_site_occupations, "new_site_occupations"),
         )
 
 
-def _writeable_int64(occupations: ArrayLike) -> np.ndarray:
-    """Occupations as a writeable int64 array, copied only if necessary.
+def _int64(values: ArrayLike, name: str) -> np.ndarray:
+    """`values` as an int64 array, copied only if necessary.
+
+    Raises:
+        ValueError: if `values`, called `name` in the message, holds anything
+            but integers.
+    """
+    array = np.asarray(values)
+    # An empty sequence converts to a float array.
+    if array.size and array.dtype.kind not in "iu":
+        raise ValueError(f"{name} must be integers, got an array of {array.dtype}")
+    return array.astype(np.int64, copy=False)
+
+
+def _writeable_int64(values: ArrayLike, name: str) -> np.ndarray:
+    """`_int64(values, name)` as a contiguous, writeable array.
 
     `EnergyTables` writes to the array during a calculation and restores it.
     """
-    return np.require(occupations, np.int64, ["C", "W"])
+    return np.require(_int64(values, name), requirements=["C", "W"])

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-
 import numpy as np
 import pytest
 from ase import Atoms
@@ -17,16 +15,11 @@ from mchammer_pt import FastClusterExpansionCalculator
 from ._energy_fixtures import SYSTEMS, random_occupations
 
 
-def _copy(ce: ClusterExpansion) -> ClusterExpansion:
-    """A separate cluster expansion, for icet's calculator to prune."""
-    return ClusterExpansion(ce.get_cluster_space_copy(), ce.parameters.copy())
-
-
 class _ComparingCalculator(ClusterExpansionCalculator):
     """icet's calculator, checking the fast one against every change asked of it."""
 
     def __init__(self, structure: Atoms, ce: ClusterExpansion) -> None:
-        super().__init__(structure, _copy(ce))
+        super().__init__(structure, ce)
         self.fast = FastClusterExpansionCalculator(structure, ce)
         self.n_compared = 0
 
@@ -55,12 +48,13 @@ def test_list_read_only_and_32_bit_occupations_agree():
     ce = system.cluster_expansion()
     atoms = system.supercells()[1]
     calculator = FastClusterExpansionCalculator(atoms, ce)
-    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+    reference = ClusterExpansionCalculator(atoms, ce)
     rng = np.random.default_rng(1)
     occupations = random_occupations(ce, atoms, rng)
     sites = [0, 2]
     new_species = random_occupations(ce, atoms, rng)[sites].tolist()
     total = reference.calculate_total(occupations=occupations)
+    reference.set_occupations(occupations)
     change = reference.calculate_change(
         sites=sites,
         current_occupations=occupations,
@@ -83,13 +77,43 @@ def test_list_read_only_and_32_bit_occupations_agree():
     np.testing.assert_array_equal(writeable, occupations)
 
 
+@pytest.mark.parametrize(
+    "argument", ["sites", "current_occupations", "new_site_occupations"]
+)
+def test_values_that_are_not_integers_are_refused(toy_ce, toy_atoms, argument):
+    calculator = FastClusterExpansionCalculator(toy_atoms, toy_ce)
+    arguments = {
+        "sites": [0],
+        "current_occupations": toy_atoms.numbers,
+        "new_site_occupations": [29],
+    }
+    arguments[argument] = np.asarray(arguments[argument]) + 0.5
+
+    with pytest.raises(ValueError, match=f"{argument} must be integers"):
+        calculator.calculate_change(**arguments)
+
+
+def test_total_of_occupations_that_are_not_integers_is_refused(toy_ce, toy_atoms):
+    calculator = FastClusterExpansionCalculator(toy_atoms, toy_ce)
+    with pytest.raises(ValueError, match="occupations must be integers"):
+        calculator.calculate_total(occupations=toy_atoms.numbers + 0.5)
+
+
+def test_an_empty_change_is_zero(toy_ce, toy_atoms):
+    calculator = FastClusterExpansionCalculator(toy_atoms, toy_ce)
+    change = calculator.calculate_change(
+        sites=[], current_occupations=toy_atoms.numbers, new_site_occupations=[]
+    )
+    assert change == 0.0
+
+
 def test_new_occupations_may_be_a_view_of_the_current_ones():
     system = SYSTEMS["fcc3"]
     ce = system.cluster_expansion()
     # A non-diagonal cell: reversing a diagonal one does not change its energy.
     atoms = system.supercells()[5]
     calculator = FastClusterExpansionCalculator(atoms, ce)
-    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+    reference = ClusterExpansionCalculator(atoms, ce)
     occupations = random_occupations(ce, atoms, np.random.default_rng(8))
     occupations = occupations.astype(np.int64)
     arguments = {
@@ -97,6 +121,7 @@ def test_new_occupations_may_be_a_view_of_the_current_ones():
         "current_occupations": occupations,
         "new_site_occupations": occupations[::-1],
     }
+    reference.set_occupations(occupations)
     expected = reference.calculate_change(**arguments)
 
     assert calculator.calculate_change(**arguments) == pytest.approx(
@@ -116,27 +141,22 @@ def test_caller_cluster_expansion_is_not_pruned(toy_ce, toy_atoms):
     assert len(ce.parameters) == n_before
 
 
-def test_self_interacting_cell_logs_icets_warning(
-    toy_ce, toy_atoms, caplog, monkeypatch
-):
-    monkeypatch.setattr(logger, "propagate", True)
-    caplog.set_level(logging.WARNING)
+def test_self_interacting_cell_logs_icets_warning(toy_ce, toy_atoms, monkeypatch):
+    messages: list[str] = []
+    monkeypatch.setattr(logger, "warning", messages.append)
     system = SYSTEMS["fcc3"]
     ce = system.cluster_expansion()
     atoms = system.supercells()[0]
 
-    ClusterExpansionCalculator(atoms, _copy(ce))
+    ClusterExpansionCalculator(atoms, ce)
     FastClusterExpansionCalculator(atoms, ce)
 
-    assert len(caplog.records) == 2
-    expected, warning = caplog.records
-    assert warning.name == "icet"
-    assert warning.levelno == logging.WARNING
-    assert warning.getMessage() == expected.getMessage()
+    expected, warning = messages
+    assert warning == expected
 
-    caplog.clear()
+    messages.clear()
     FastClusterExpansionCalculator(toy_atoms, toy_ce)
-    assert not caplog.records
+    assert not messages
 
 
 def test_sublattices_match_icet():
@@ -144,7 +164,7 @@ def test_sublattices_match_icet():
     ce = system.cluster_expansion()
     atoms = system.supercells()[2]
     calculator = FastClusterExpansionCalculator(atoms, ce)
-    reference = ClusterExpansionCalculator(atoms, _copy(ce))
+    reference = ClusterExpansionCalculator(atoms, ce)
 
     def described(sublattices):
         return [(s.chemical_symbols, list(s.indices)) for s in sublattices]
