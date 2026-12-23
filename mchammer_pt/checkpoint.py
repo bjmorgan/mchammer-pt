@@ -20,7 +20,8 @@ subclass via ``_checkpoint_meta()``: ``temperatures`` +
 tarball per walker, the native mchammer ``BaseDataContainer``
 format — flat in window-major / walker-minor order, length
 ``sum(walkers_per_window)``); ``orchestrator`` (the exchange-proposal
-RNG state, the replica-label permutation, and — for REWL with
+RNG state, the replica-label permutation, the number of cycles
+completed (absent from older files), and — for REWL with
 ``walkers_per_window[g] > 1`` — one ``/orchestrator/window_groups/<g>/``
 subgroup per multi-walker window carrying ``rng_state`` (group
 exchange RNG) and ``phase`` (collective WL phase); W=1 windows omit
@@ -41,6 +42,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import pickle
 import warnings
 from collections.abc import Mapping, Sequence
@@ -384,21 +386,25 @@ def _validate_wl_schema_version(
     )
 
 
-def _read_orchestrator_state(path: Path | str) -> dict[str, np.ndarray | str]:
+def _read_orchestrator_state(
+    path: Path | str,
+) -> dict[str, np.ndarray | str | int]:
     """Read the orchestrator-level state from a checkpoint file.
 
     Reads the ``/orchestrator/replica_labels`` and
     ``/orchestrator/rng_state`` datasets from a file written by
-    `write_hdf5` with ``orchestrator_state=`` populated.
+    `write_hdf5` with ``orchestrator_state=`` populated, and
+    ``/orchestrator/cycles_completed`` if the file has it.
 
     Returns:
-        Dict with keys ``replica_labels`` (int64 numpy array) and
-        ``rng_state`` (JSON string).
+        Dict with keys ``replica_labels`` (int64 numpy array),
+        ``rng_state`` (JSON string) and, if the file has it,
+        ``cycles_completed`` (int).
 
     Raises:
         FileNotFoundError: if `path` does not exist.
         KeyError: if the file does not have an ``/orchestrator/``
-            group with both required datasets — typically a sign
+            group with ``replica_labels`` and ``rng_state`` — typically a sign
             the file was written by a pre-checkpoint version of
             ``write_hdf5`` and is therefore not a valid resume
             source.
@@ -428,7 +434,29 @@ def _read_orchestrator_state(path: Path | str) -> dict[str, np.ndarray | str]:
             if isinstance(rng_state_raw, bytes)
             else str(rng_state_raw)
         )
-    return {"replica_labels": replica_labels, "rng_state": rng_state}
+        state: dict[str, np.ndarray | str | int] = {
+            "replica_labels": replica_labels,
+            "rng_state": rng_state,
+        }
+        if "cycles_completed" in group:
+            state["cycles_completed"] = int(group["cycles_completed"][()])
+    return state
+
+
+def _restored_cycles_completed(
+    orchestrator_state: Mapping[str, np.ndarray | str | int],
+    containers: Sequence[BaseDataContainer],
+    block_size: int,
+) -> int:
+    """Cycles completed before a checkpoint was written.
+
+    Checkpoints without a stored count have it inferred from the walkers' MC
+    steps by `completed_cycles`.
+    """
+    stored = orchestrator_state.get("cycles_completed")
+    if stored is None:
+        return completed_cycles(containers, block_size)
+    return int(stored)
 
 
 def _read_window_groups(
@@ -554,7 +582,7 @@ def _write_checkpoint(pt: object, path: Path | str) -> None:
       (`_ce_identity`, `_ensemble_cls_fqn`, `_ensemble_kwargs_hash`,
       `_random_seed`, `_block_size`);
     - carries the live orchestrator state (`_history`,
-      `_replica_labels`, `_rng`);
+      `_replica_labels`, `_rng`, `_cycles_completed`);
     - implements `_checkpoint_meta()` returning any ladder-specific
       keys (canonical PT contributes ``temperatures``; REWL
       contributes ``windows``, ``energy_spacing``, ``flatness_mode``,
@@ -584,9 +612,10 @@ def _write_checkpoint(pt: object, path: Path | str) -> None:
         "ensemble_kwargs_hash": pt._ensemble_kwargs_hash,  # type: ignore[attr-defined]
     }
     meta.update(pt._checkpoint_meta())  # type: ignore[attr-defined]
-    orchestrator_state: dict[str, np.ndarray | str] = {
+    orchestrator_state: dict[str, np.ndarray | str | int] = {
         "replica_labels": pt._replica_labels.copy(),  # type: ignore[attr-defined]
         "rng_state": _serialise_rng_state(pt._rng),  # type: ignore[attr-defined]
+        "cycles_completed": pt._cycles_completed,  # type: ignore[attr-defined]
     }
     # Refresh per-replica `_last_state` (populating the fields
     # `_restart_ensemble` reads on resume) and capture the additional
@@ -621,24 +650,22 @@ def completed_cycles(
     containers: Sequence[BaseDataContainer],
     block_size: int,
 ) -> int:
-    """Completed REWL cycles inferred from the restored walker MC steps.
+    """Completed cycles inferred from the restored walker MC steps.
 
-    In REWL every active walker advances one block of ``block_size`` MC
-    trial steps per cycle, so a walker's restored ``step`` equals
-    ``cycles_run * block_size``. Walkers that converge early stop
+    Every active walker advances one block of ``block_size`` MC trial
+    steps per cycle, so a walker's restored ``step`` equals
+    ``cycles_run * block_size``. REWL walkers that converge early stop
     advancing (icet's ``_terminate_sampling`` short-circuit) and freeze
     at a lower step, so the orchestrator's completed-cycle count is the
     ``max`` across walkers, not any single walker's value. A walker that
-    converges mid-block in the 1/t phase (when ``observer_interval <
-    block_size``) freezes at an ``observer_interval`` boundary that is
-    not a ``block_size`` boundary; floor division over the ``max``
-    tolerates this legitimate off-block frozen step without requiring
-    each walker's step to be an exact multiple.
+    converges mid-block (when ``observer_interval < block_size``) freezes
+    at a step that is not a multiple of ``block_size``. The cycle it stops
+    in still runs to its end, so the count rounds up.
 
     The step is read from each container's ``_last_state["last_step"]``
-    -- the field ``WangLandauReplica`` restores on resume -- so the count
-    is correct for padded legacy checkpoints and cumulative across
-    chained resumes, unlike the per-cycle history length.
+    -- the field replicas restore on resume -- so the count is correct
+    for padded legacy checkpoints and cumulative across chained resumes,
+    unlike the per-cycle history length.
 
     Args:
         containers: per-walker data containers, e.g. as returned by
@@ -647,7 +674,7 @@ def completed_cycles(
             ``meta["block_size"]``).
 
     Returns:
-        ``max(step) // block_size`` across all walkers.
+        ``max(step) / block_size`` across all walkers, rounded up.
 
     Raises:
         ValueError: if ``block_size < 1`` or ``containers`` is empty.
@@ -658,7 +685,7 @@ def completed_cycles(
     if not containers:
         raise ValueError("completed_cycles requires at least one container")
     steps = [int(c._last_state["last_step"]) for c in containers]
-    return max(steps) // block_size
+    return math.ceil(max(steps) / block_size)
 
 
 class CheckpointWriter:

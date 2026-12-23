@@ -19,6 +19,7 @@ from .base import BaseParallelTempering
 from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
+    _restored_cycles_completed,
     _validate_ce_identity,
     _validate_kwargs_hash,
     _warn_if_calculator_differs,
@@ -292,7 +293,9 @@ class CanonicalParallelTempering(BaseParallelTempering):
         ``ConfigurationManager._sites_by_species`` cache) via
         mchammer's `_restart_ensemble` augmented by
         `Replica.restart_from`, plus orchestrator-level state
-        (replica-label permutation, exchange-proposal RNG state).
+        (replica-label permutation, exchange-proposal RNG state, and
+        the number of completed cycles, which sets the pairs that
+        exchange next).
 
         The next `run(M)` call returns an `ExchangeHistory`
         covering only those `M` cycles. Combine it with the prior
@@ -336,8 +339,6 @@ class CanonicalParallelTempering(BaseParallelTempering):
             ValueError: ``schema_version`` is unsupported, CE identity
                 mismatches, or ``ensemble_cls_fqn`` mismatches.
         """
-        import json
-
         from .checkpoint import (
             _read_orchestrator_state,
             _read_replica_extra,
@@ -430,12 +431,15 @@ class CanonicalParallelTempering(BaseParallelTempering):
         pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
 
         # Restore orchestrator-level state.
-        pt._replica_labels = np.asarray(
-            orchestrator_state["replica_labels"], dtype=np.int64
+        pt._restore_exchange_state(
+            replica_labels=np.asarray(
+                orchestrator_state["replica_labels"], dtype=np.int64
+            ),
+            rng_state=str(orchestrator_state["rng_state"]),
+            cycles_completed=_restored_cycles_completed(
+                orchestrator_state, containers, block_size
+            ),
         )
-        rng_state_raw = orchestrator_state["rng_state"]
-        assert isinstance(rng_state_raw, str)
-        pt._rng.bit_generator.state = json.loads(rng_state_raw)
         return pt
 
     @classmethod
@@ -470,8 +474,6 @@ class CanonicalParallelTempering(BaseParallelTempering):
         software environments where the pickle of identical move objects
         differs; bit-identical continuation is not guaranteed.
         """
-        import json
-
         from .checkpoint import (
             _read_orchestrator_state,
             _read_replica_extra,
@@ -550,12 +552,15 @@ class CanonicalParallelTempering(BaseParallelTempering):
             pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
 
             # Restore orchestrator-level state.
-            pt._replica_labels = np.asarray(
-                orchestrator_state["replica_labels"], dtype=np.int64
+            pt._restore_exchange_state(
+                replica_labels=np.asarray(
+                    orchestrator_state["replica_labels"], dtype=np.int64
+                ),
+                rng_state=str(orchestrator_state["rng_state"]),
+                cycles_completed=_restored_cycles_completed(
+                    orchestrator_state, containers, block_size
+                ),
             )
-            rng_state_raw = orchestrator_state["rng_state"]
-            assert isinstance(rng_state_raw, str)
-            pt._rng.bit_generator.state = json.loads(rng_state_raw)
         except BaseException:
             pt._pool.shutdown()
             raise

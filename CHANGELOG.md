@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own error and shut the other workers down. On Linux they could raise a bare
   ``ConnectionResetError`` and leave the other workers running. ``shutdown()``
   also no longer stops part way when a worker has already exited.
+- Exchanges keep alternating between even and odd pairs from one ``run()`` call
+  to the next, and after a resume. Each call used to start again with the even
+  pairs, in canonical and Wang-Landau runs. Calling ``run(n_cycles=1)`` in a
+  loop therefore never attempted the odd pairs, and a run resumed after an odd
+  number of cycles did not match an uninterrupted one. Checkpoints now store
+  the number of cycles completed; for older ones it is worked out from the
+  number of MC steps.
+- ``completed_cycles`` counts the last cycle of a run whose walkers all
+  converged part way through a block. It returned one too few.
 
 ## [0.28.0] - 2026-12-23
 

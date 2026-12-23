@@ -24,7 +24,8 @@ def pair_set_for_cycle(n_replicas: int, cycle: int) -> np.ndarray:
 
     Args:
         n_replicas: total number of replicas.
-        cycle: zero-based cycle index.
+        cycle: number of cycles completed before this one, over the whole
+            run.
 
     Returns:
         1-D integer array of pair indices in ascending order.

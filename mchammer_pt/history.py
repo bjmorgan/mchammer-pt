@@ -243,7 +243,7 @@ def write_hdf5(
     history: ExchangeHistory,
     replica_containers: list[BaseDataContainer],
     meta: dict[str, MetaValue],
-    orchestrator_state: dict[str, np.ndarray | str] | None = None,
+    orchestrator_state: dict[str, np.ndarray | str | int] | None = None,
     replica_extra: list[dict[str, Any]] | None = None,
     window_groups: list[dict[str, Any] | None] | None = None,
 ) -> None:
@@ -256,8 +256,9 @@ def write_hdf5(
     When ``orchestrator_state`` is supplied, an ``/orchestrator/`` group
     is added carrying the orchestrator-level runtime state needed for
     resume: ``replica_labels`` (int64 array of the current replica
-    permutation) and ``rng_state`` (a JSON string round-tripping the
-    orchestrator's exchange-proposal RNG ``bit_generator.state``).
+    permutation), ``rng_state`` (a JSON string round-tripping the
+    orchestrator's exchange-proposal RNG ``bit_generator.state``) and,
+    optionally, ``cycles_completed`` (int, the cycles run so far).
     Files written without ``orchestrator_state`` are still readable
     via `read_hdf5`; ``CanonicalParallelTempering.resume`` requires
     files that include the group.
@@ -335,6 +336,11 @@ def write_hdf5(
                     "rng_state",
                     data=str(orchestrator_state["rng_state"]),
                 )
+                if "cycles_completed" in orchestrator_state:
+                    orchestrator_group.create_dataset(
+                        "cycles_completed",
+                        data=int(orchestrator_state["cycles_completed"]),
+                    )
 
             if replica_extra is not None:
                 sites_group = f.create_group("sites_by_species")

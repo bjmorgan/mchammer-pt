@@ -521,9 +521,29 @@ def test_wl_pt_early_convergence_passes_effective_n_to_callbacks():
     assert received[0] == (0, 1)
 
 
+def test_wl_pt_pair_sets_alternate_across_runs():
+    from mchammer_pt.wl import WangLandauParallelTempering
+    e0 = _initial_energy()
+    pt = WangLandauParallelTempering(
+        cluster_expansion=make_wl_ce(),
+        atoms=[make_wl_atoms(), make_wl_atoms()],
+        windows=[(None, e0 + 50.0), (e0 - 50.0, None)],
+        energy_spacing=0.1,
+        block_size=10,
+        random_seed=0,
+    )
+    attempted = [pt.run(n_cycles=1).swap_attempted.tolist() for _ in range(4)]
+    # Two windows have one pair, attempted on even cycles.
+    assert attempted == [[1], [0], [1], [0]]
+
+
 @pytest.mark.parametrize("repeat", [1, 3], ids=["32_sites", "864_sites"])
 def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path, repeat):
-    """Checkpoint mid-run, resume, run M more cycles — bit-identical to a single run."""
+    """Checkpoint mid-run, resume, run M more cycles — bit-identical to a single run.
+
+    The checkpoint follows an odd number of cycles, so the resumed run
+    starts with the odd pairs.
+    """
     from mchammer_pt.wl import WangLandauParallelTempering
     atoms = make_wl_atoms().repeat(repeat)
     e0 = _initial_energy() * repeat**3
@@ -542,15 +562,15 @@ def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path, repeat):
     pt_ref = fresh()
     pt_ref.run(n_cycles=4)
 
-    # Split: 2 + checkpoint + resume + 2.
+    # Split: 1 + checkpoint + resume + 3.
     pt_a = fresh()
-    pt_a.run(n_cycles=2)
+    pt_a.run(n_cycles=1)
     cp = tmp_path / "wl.hdf5"
     pt_a.save_checkpoint(cp)
     pt_b = WangLandauParallelTempering.resume(
         cp, cluster_expansion=make_wl_ce()
     )
-    pt_b.run(n_cycles=2)
+    pt_b.run(n_cycles=3)
 
     # The bit-identical contract: everything a checkpoint holds, and the
     # energies, match the reference at the matching cycle.
@@ -670,6 +690,33 @@ def test_wl_pt_resume_slots_are_bare_replicas(tmp_path):
         assert isinstance(slot, WangLandauReplica)
 
 
+@pytest.mark.parametrize("resume", ["resume", "resume_process_pool"])
+def test_wl_pt_resume_counts_cycles_after_convergence(tmp_path, resume):
+    """Cycles run once every walker has converged take no MC steps."""
+    from mchammer_pt.wl import WangLandauParallelTempering
+    pt = WangLandauParallelTempering(
+        cluster_expansion=make_wl_ce(),
+        atoms=[make_wl_atoms(), make_wl_atoms()],
+        windows=[(None, None), (None, None)],
+        energy_spacing=0.1,
+        block_size=10,
+        random_seed=0,
+    )
+    pt.run(n_cycles=1)
+    for replica in pt._pool._replicas:
+        replica._ensemble._converged = True
+    pt.run(n_cycles=1)
+    path = tmp_path / "wl.hdf5"
+    pt.save_checkpoint(path)
+
+    resumed = getattr(WangLandauParallelTempering, resume)(
+        path, cluster_expansion=make_wl_ce()
+    )
+    with resumed:
+        # The third cycle attempts the even pairs.
+        assert resumed.run(n_cycles=1).swap_attempted.tolist() == [1]
+
+
 def test_wl_pt_resume_process_pool_round_trips(tmp_path):
     """Checkpoint, resume into a process pool, continue running.
 
@@ -690,7 +737,7 @@ def test_wl_pt_resume_process_pool_round_trips(tmp_path):
         random_seed=42,
         recency_visits_per_bin=250,
     )
-    pt_a.run(n_cycles=2)
+    pt_a.run(n_cycles=3)
     cp = tmp_path / "wl.hdf5"
     pt_a.save_checkpoint(cp)
 
@@ -701,8 +748,10 @@ def test_wl_pt_resume_process_pool_round_trips(tmp_path):
         # recency_visits_per_bin is read from meta and threaded into the
         # process pool reconstruction without the caller re-specifying it.
         assert pt_b._recency_visits_per_bin == 250
-        history = pt_b.run(n_cycles=2)
-        assert history.energies_per_cycle.shape == (3, 2)
+        history = pt_b.run(n_cycles=1)
+        assert history.energies_per_cycle.shape == (2, 2)
+        # The fourth cycle attempts the odd pairs, and two windows have none.
+        assert history.swap_attempted.tolist() == [0]
     finally:
         pt_b._pool.shutdown()
 

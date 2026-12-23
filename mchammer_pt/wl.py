@@ -27,6 +27,7 @@ from .base import BaseParallelTempering
 from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
+    _restored_cycles_completed,
     _validate_ce_identity,
     _warn_if_calculator_differs,
     _write_checkpoint,
@@ -643,6 +644,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
                 history.energies_per_cycle[c + 1] = self._pool.current_energies()
                 history.replica_labels_per_cycle[c + 1] = self._replica_labels
                 self.cycles_in_segment = c + 1
+                self._cycles_completed += 1
                 converged = self._pool.converged_flags().all()
                 effective_n = c + 1 if converged else n_cycles
                 for cb in self._cycle_callbacks:
@@ -946,12 +948,15 @@ class WangLandauParallelTempering(BaseParallelTempering):
         pt._ce_identity = str(meta["ce_identity"])
         pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
         pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
-        pt._replica_labels = _restored_replica_labels(
-            orchestrator_state["replica_labels"], pt, path
+        pt._restore_exchange_state(
+            replica_labels=_restored_replica_labels(
+                orchestrator_state["replica_labels"], pt, path
+            ),
+            rng_state=str(orchestrator_state["rng_state"]),
+            cycles_completed=_restored_cycles_completed(
+                orchestrator_state, containers, block_size
+            ),
         )
-        rng_state_raw = orchestrator_state["rng_state"]
-        assert isinstance(rng_state_raw, str)
-        pt._rng.bit_generator.state = json.loads(rng_state_raw)
         return pt
 
     @classmethod
@@ -974,8 +979,9 @@ class WangLandauParallelTempering(BaseParallelTempering):
         and exchanges are proposed, but halving, entropy merging, and phase
         switching are all skipped. The density of states is unchanged.
 
-        Each ``run(n_cycles)`` call starts a fresh cycle segment independent of
-        the DOS run's cycle accounting.
+        Each ``run(n_cycles)`` call returns a history of its own cycles only.
+        Exchanges continue the DOS run's alternation between even and odd
+        pairs.
 
         Typical usage::
 
@@ -1120,8 +1126,6 @@ class WangLandauParallelTempering(BaseParallelTempering):
         software environments where the pickle of identical move objects
         differs; bit-identical continuation is not guaranteed.
         """
-        import json
-
         from .checkpoint import (
             _read_orchestrator_state,
             _read_replica_extra,
@@ -1264,12 +1268,15 @@ class WangLandauParallelTempering(BaseParallelTempering):
             pt._ce_identity = str(meta["ce_identity"])
             pt._ensemble_cls_fqn = str(meta["ensemble_cls_fqn"])
             pt._ensemble_kwargs_hash = str(meta["ensemble_kwargs_hash"])
-            pt._replica_labels = _restored_replica_labels(
-                orchestrator_state["replica_labels"], pt, path
+            pt._restore_exchange_state(
+                replica_labels=_restored_replica_labels(
+                    orchestrator_state["replica_labels"], pt, path
+                ),
+                rng_state=str(orchestrator_state["rng_state"]),
+                cycles_completed=_restored_cycles_completed(
+                    orchestrator_state, containers, block_size
+                ),
             )
-            rng_state_raw = orchestrator_state["rng_state"]
-            assert isinstance(rng_state_raw, str)
-            pt._rng.bit_generator.state = json.loads(rng_state_raw)
         except BaseException:
             pt._pool.shutdown()
             raise
