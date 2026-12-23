@@ -448,15 +448,15 @@ def test_checkpoint_writer_rejects_non_positive_interval(toy_ce, toy_atoms, tmp_
         CheckpointWriter(tmp_path / "ckpt.h5", interval=-1, pt=pt)
 
 
-def test_resume_is_bit_identical(toy_ce, toy_atoms, tmp_path):
+def test_resume_is_bit_identical(toy_ce, large_atoms, tmp_path):
     """A:N + B:M, concatenated, equals a single-run-of-(N+M)."""
     from mchammer_pt import CanonicalParallelTempering
     from mchammer_pt.history import ExchangeHistory
 
-    pt_full = _short_pt(toy_ce, toy_atoms)
+    pt_full = _short_pt(toy_ce, large_atoms)
     history_full = pt_full.run(n_cycles=20)
 
-    pt_a = _short_pt(toy_ce, toy_atoms)
+    pt_a = _short_pt(toy_ce, large_atoms)
     history_a = pt_a.run(n_cycles=10)
     path = tmp_path / "ckpt.h5"
     pt_a.save_checkpoint(path)
@@ -505,11 +505,11 @@ def _short_run(kind, ce, atoms):
 
 @pytest.mark.parametrize("kind", ["canonical", "wang_landau"])
 def test_checkpoint_from_stock_lists_resumes_identically(
-    kind, toy_ce, toy_atoms, tmp_path, monkeypatch
+    kind, toy_ce, large_atoms, tmp_path, monkeypatch
 ):
     path = tmp_path / "stock.h5"
     with stock_site_lists(monkeypatch):
-        first = _short_run(kind, toy_ce, toy_atoms)
+        first = _short_run(kind, toy_ce, large_atoms)
         first.run(n_cycles=4)
         first.save_checkpoint(path)
         stock = type(first).resume(path, cluster_expansion=toy_ce)

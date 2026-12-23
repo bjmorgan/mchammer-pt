@@ -33,17 +33,21 @@ VACANCY_AND_SINGLE = [["Na", "K", "X"], ["Cl"]]
 
 
 def _rocksalt(
-    species: list[list[str]] = THREE_AND_THREE, *, uniform: bool = False
+    species: list[list[str]] = THREE_AND_THREE,
+    *,
+    uniform: bool = False,
+    repeat: int = 4,
 ) -> tuple[Any, Any]:
-    """Build a 128-site rocksalt with two sublattices.
+    """Build a rocksalt with two sublattices, by default of 128 sites.
 
     Args:
         species: allowed species on each sublattice.
         uniform: if true, each sublattice holds a single species.
+        repeat: number of primitive cells along each axis.
     """
     primitive = bulk("NaCl", "rocksalt", a=4.0)
     cluster_space = ClusterSpace(primitive, [3.0], species)
-    structure = primitive.repeat(4)
+    structure = primitive.repeat(repeat)
     sublattices = cluster_space.get_sublattices(structure)
     if not uniform:
         rng = np.random.default_rng(0)
@@ -222,8 +226,15 @@ def test_swap_on_a_uniform_sublattice_raises() -> None:
         ours.get_swapped_state(0)
 
 
+def _large_manager(
+    species: list[list[str]] = THREE_AND_THREE,
+) -> ConfigurationManager:
+    """Build icet's manager on 432 sites, enough for it to be replaced."""
+    return ConfigurationManager(*_rocksalt(species, repeat=6))
+
+
 def test_install_keeps_the_order_of_the_lists() -> None:
-    icets, _ = _managers()
+    icets = _large_manager()
     icets.update_occupations(*_random_update(icets, np.random.default_rng(5)))
     ensemble = SimpleNamespace(configuration=icets)
 
@@ -236,7 +247,7 @@ def test_install_keeps_the_order_of_the_lists() -> None:
 
 
 def test_install_keeps_the_neighbour_constraint() -> None:
-    icets, _ = _managers(VACANCY_AND_SINGLE)
+    icets = _large_manager(VACANCY_AND_SINGLE)
     first, second = np.flatnonzero(icets.occupations == 0)[:2].tolist()
     icets.set_neighbor_sites_to_avoid({first: [second], second: [first]})
     ensemble = SimpleNamespace(configuration=icets)
@@ -252,7 +263,16 @@ def test_install_leaves_another_configuration_manager_alone() -> None:
     class OtherManager(ConfigurationManager):
         pass
 
-    manager = OtherManager(*_rocksalt())
+    manager = OtherManager(*_rocksalt(repeat=6))
+    ensemble = SimpleNamespace(configuration=manager)
+
+    install_deferred_site_lists(ensemble)
+
+    assert ensemble.configuration is manager
+
+
+def test_install_leaves_a_small_supercell_alone() -> None:
+    manager = ConfigurationManager(*_rocksalt())
     ensemble = SimpleNamespace(configuration=manager)
 
     install_deferred_site_lists(ensemble)
@@ -279,14 +299,14 @@ def _replica(
 
 @pytest.mark.parametrize("kind", ["canonical", "wang_landau"])
 def test_replicas_use_deferred_site_lists(
-    kind: str, toy_ce: Any, toy_atoms: Any
+    kind: str, toy_ce: Any, large_atoms: Any
 ) -> None:
-    replica = _replica(kind, toy_ce, toy_atoms)
+    replica = _replica(kind, toy_ce, large_atoms)
     assert type(replica.ensemble.configuration) is DeferredSiteLists
 
 
 def test_confined_walk_uses_deferred_site_lists(
-    toy_ce: Any, toy_atoms: Any, monkeypatch: pytest.MonkeyPatch
+    toy_ce: Any, large_atoms: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     used = []
 
@@ -297,8 +317,8 @@ def test_confined_walk_uses_deferred_site_lists(
 
     monkeypatch.setattr(walk, "CustomWangLandauEnsemble", RecordingEnsemble)
     walk.confined_walk(
-        toy_atoms,
-        ClusterExpansionCalculator(toy_atoms, toy_ce),
+        large_atoms,
+        ClusterExpansionCalculator(large_atoms, toy_ce),
         [(PairSwap(), 1.0)],
         lo=None,
         hi=None,
@@ -317,17 +337,20 @@ def test_same_seed_run_matches_stock_lists(
     kind: str,
     moves: str,
     toy_ce: Any,
-    toy_atoms: Any,
+    large_atoms: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The count of accepted trials restarts at each write of ensemble data.
     ensemble_kwargs: dict[str, Any] = {"ensemble_data_write_interval": 10_000}
     kwargs: dict[str, Any] = {"ensemble_kwargs": ensemble_kwargs}
     if moves == "with cell-wide moves":
-        # One conventional cell along x is 3 x 3 x 4 = 36 sites. The sites are
-        # listed backwards, so that the order they are touched in matters.
-        n_sites = len(toy_atoms)
-        shift = {site: (site + 36) % n_sites for site in reversed(range(n_sites))}
+        # One conventional cell along x is 36 sites, within each of the four
+        # 108-site blocks. The sites are listed backwards, so that the order
+        # they are touched in matters.
+        shift = {
+            site: site // 108 * 108 + (site + 36) % 108
+            for site in reversed(range(len(large_atoms)))
+        }
         ensemble_kwargs["moves"] = [(PairSwap(), 0.9), (SitePermutation([shift]), 0.1)]
         kwargs["ensemble_cls"] = (
             CustomCanonicalEnsemble
@@ -335,8 +358,8 @@ def test_same_seed_run_matches_stock_lists(
             else CoordinatedCustomWangLandauEnsemble
         )
     with stock_site_lists(monkeypatch):
-        stock = _replica(kind, toy_ce, toy_atoms, **kwargs)
-    deferred = _replica(kind, toy_ce, toy_atoms, **kwargs)
+        stock = _replica(kind, toy_ce, large_atoms, **kwargs)
+    deferred = _replica(kind, toy_ce, large_atoms, **kwargs)
     assert type(stock.ensemble.configuration) is ConfigurationManager
     assert type(deferred.ensemble.configuration) is DeferredSiteLists
 

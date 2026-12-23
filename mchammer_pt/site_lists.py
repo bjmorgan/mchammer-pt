@@ -23,6 +23,9 @@ from mchammer.ensembles.base_ensemble import BaseEnsemble
 # Atomic numbers run from 0 (vacancy) to 118.
 _N_ATOMIC_NUMBERS = 119
 
+# In smaller supercells, swaps are faster with icet's `ConfigurationManager`.
+_MIN_SITES = 400
+
 
 class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
     """`ConfigurationManager` that defers the upkeep of its site lists.
@@ -228,13 +231,16 @@ def install_deferred_site_lists(ensemble: BaseEnsemble) -> None:
 
     The configuration, the order of the site lists and any neighbour
     constraint carry over. An ensemble with its own `ConfigurationManager`
-    subclass is left alone.
+    subclass is left alone, and so is one with a small supercell, where icet's
+    class is faster. Trajectories are the same with either class.
 
     Args:
         ensemble: ensemble whose `configuration` is replaced.
     """
     current = ensemble.configuration
     if type(current) is not ConfigurationManager:
+        return
+    if len(current.occupations) < _MIN_SITES:
         return
     deferred = DeferredSiteLists(current.structure, current.sublattices)
     deferred._sites_by_species = current._sites_by_species

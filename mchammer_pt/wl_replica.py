@@ -245,9 +245,9 @@ class WangLandauReplica:
     it back, so membership survives checkpoint round-trips.
     ``window_stats`` reports ``bins_visited`` from this set.
 
-    The ensemble's ``ConfigurationManager`` is replaced by a
-    ``DeferredSiteLists``, unless ``ensemble_cls`` provides a subclass of
-    its own.
+    In large supercells the ensemble's ``ConfigurationManager`` is replaced
+    by a ``DeferredSiteLists``, unless ``ensemble_cls`` provides a subclass
+    of its own.
 
     Args:
         cluster_expansion: icet ClusterExpansion defining the energy.

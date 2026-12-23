@@ -127,8 +127,9 @@ change many sites.
 `Replica`, `WangLandauReplica` and `confined_walk` replace it with a
 `DeferredSiteLists` as soon as the ensemble is built. This records which
 sites changed and rebuilds the affected lists in one pass when they are
-next read, by a swap proposal or by a checkpoint. An ensemble that sets up
-its own `ConfigurationManager` subclass keeps it.
+next read, by a swap proposal or by a checkpoint. Supercells of fewer than
+400 sites keep the `ConfigurationManager`, whose searches are then faster
+than a rebuild. So does an ensemble that sets up its own subclass of it.
 
 The order of the sites in each list is part of the state of a run. A swap
 proposal draws a random position in the lists, so the same random number

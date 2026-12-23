@@ -521,15 +521,17 @@ def test_wl_pt_early_convergence_passes_effective_n_to_callbacks():
     assert received[0] == (0, 1)
 
 
-def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path):
+@pytest.mark.parametrize("repeat", [1, 3], ids=["32_sites", "864_sites"])
+def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path, repeat):
     """Checkpoint mid-run, resume, run M more cycles — bit-identical to a single run."""
     from mchammer_pt.wl import WangLandauParallelTempering
-    e0 = _initial_energy()
+    atoms = make_wl_atoms().repeat(repeat)
+    e0 = _initial_energy() * repeat**3
 
     def fresh():
         return WangLandauParallelTempering(
             cluster_expansion=make_wl_ce(),
-            atoms=[make_wl_atoms(), make_wl_atoms()],
+            atoms=[atoms, atoms],
             windows=[(None, e0 + 50.0), (e0 - 50.0, None)],
             energy_spacing=0.1,
             block_size=10,

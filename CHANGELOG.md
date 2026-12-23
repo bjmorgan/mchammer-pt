@@ -26,9 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Accepted moves are faster in large supercells, most of all for moves that
-  change many sites, in canonical, Wang-Landau and window-seeding runs. In
-  supercells of about a hundred sites a step takes slightly longer. Runs with
-  the same seed give the same results, and existing checkpoints resume as before.
+  change many sites, in canonical, Wang-Landau and window-seeding runs. Runs
+  with the same seed give the same results, and existing checkpoints resume as
+  before.
 - A pool class of your own passed as ``pool=`` needs a ``calculator_cls_fqn``
   property giving the fully qualified name of its calculator class.
 

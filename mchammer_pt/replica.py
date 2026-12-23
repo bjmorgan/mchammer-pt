@@ -49,9 +49,9 @@ class Replica:
     temperature, its current configuration, and how to advance itself;
     the orchestrator composes them into a parallel-tempering run.
 
-    The ensemble's `ConfigurationManager` is replaced by a
-    `DeferredSiteLists`, unless `ensemble_cls` provides a subclass of its
-    own.
+    In large supercells the ensemble's `ConfigurationManager` is replaced
+    by a `DeferredSiteLists`, unless `ensemble_cls` provides a subclass of
+    its own.
 
     Args:
         cluster_expansion: icet ClusterExpansion defining the energy.
