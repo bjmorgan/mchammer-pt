@@ -33,9 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Warnings about ensemble kwargs from ``measure_from_checkpoint`` and
   ``measure_from_checkpoint_process_pool`` name that method and point at the
   line that called it.
-- When a worker process fails at start-up or exits unexpectedly, the error
-  raised is always the one that says so. On Linux it could be a bare
-  ``ConnectionResetError``, with the other workers not shut down.
+- When a worker process fails at start-up, the pools always raise the worker's
+  own error and shut the other workers down. On Linux they could raise a bare
+  ``ConnectionResetError`` and leave the other workers running. ``shutdown()``
+  also no longer stops part way when a worker has already exited.
 
 ## [0.28.0] - 2026-12-23
 
