@@ -80,13 +80,13 @@ def _lists(manager: ConfigurationManager) -> list[dict[int, list[int]]]:
 
 
 def _random_update(
-    manager: ConfigurationManager, rng: np.random.Generator
+    manager: ConfigurationManager, rng: np.random.Generator, max_changed: int = 30
 ) -> tuple[list[int], list[int]]:
-    """Draw 1 to 30 distinct sites and an allowed species for each.
+    """Draw 1 to `max_changed` distinct sites and an allowed species for each.
 
     A species may be the one the site already holds.
     """
-    n_changed = int(rng.integers(1, 31))
+    n_changed = int(rng.integers(1, max_changed + 1))
     sites = rng.choice(N_SITES, n_changed, replace=False).tolist()
     sublattices = manager.sublattices
     species = [
@@ -114,6 +114,18 @@ def test_lists_match_icets_in_order(allowed: list[list[str]]) -> None:
             assert _lists(ours) == _lists(icets)
     assert _lists(ours) == _lists(icets)
     np.testing.assert_array_equal(ours.occupations, icets.occupations)
+
+
+def test_lists_match_icets_after_a_few_small_updates() -> None:
+    icets, ours = _managers()
+    rng = np.random.default_rng(5)
+    for step in range(3000):
+        # So few sites that the same one is often changed twice between reads.
+        sites, species = _random_update(icets, rng, max_changed=2)
+        icets.update_occupations(sites, species)
+        ours.update_occupations(sites, species)
+        if step % 3 == 0:
+            assert _lists(ours) == _lists(icets)
 
 
 def _swap(

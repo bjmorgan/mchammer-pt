@@ -3,9 +3,9 @@
 icet's `ConfigurationManager` keeps, for each sublattice and species, a list
 of the sites holding that species, and removes sites from these lists one at
 a time on every update. `DeferredSiteLists` records which sites changed and
-rebuilds the affected lists in one pass when they are next read. The lists
-hold the same sites in the same order as icet's: untouched sites keep their
-order, followed by the touched sites in the order they were last touched.
+updates the affected lists when they are next read. The lists hold the
+same sites in the same order as icet's: untouched sites keep their order,
+followed by the touched sites in the order they were last touched.
 """
 
 from __future__ import annotations
@@ -25,6 +25,10 @@ _N_ATOMIC_NUMBERS = 119
 
 # In smaller supercells, swaps are faster with icet's `ConfigurationManager`.
 _MIN_SITES = 400
+
+# Up to this many changed sites are moved one at a time, which is faster than
+# rebuilding the lists.
+_MAX_MOVED_SINGLY = 6
 
 
 class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
@@ -91,8 +95,8 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
             return
         # A copy, as the caller may reuse its array before the lists are rebuilt.
         changed = changed.astype(int)
+        self._pending.append((changed, self._occupations[changed]))
         self._occupations[changed] = numbers
-        self._pending.append(changed)
         self._n_pending += changed.size
         # Bounds the memory used by runs that never read the lists.
         if self._n_pending >= len(self._occupations):
@@ -197,14 +201,38 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
 
     def _clear_pending(self) -> None:
         """Forget the saved changes."""
-        self._pending: list[np.ndarray] = []
+        # The sites of each update, and the species they held before it.
+        self._pending: list[tuple[np.ndarray, np.ndarray]] = []
         self._n_pending = 0
 
     def _apply_pending(self) -> None:
         """Move every changed site to the end of the list for its species."""
         if not self._pending:
             return
-        changed = _in_order_of_last_occurrence(np.concatenate(self._pending))
+        if self._n_pending <= _MAX_MOVED_SINGLY:
+            self._move_singly()
+        else:
+            self._rebuild_lists()
+        self._clear_pending()
+
+    def _move_singly(self) -> None:
+        """Move the changed sites one at a time."""
+        # The species each site is listed under, in the order of last change.
+        listed_under: dict[int, int] = {}
+        for sites, species in self._pending:
+            for site, number in zip(sites.tolist(), species.tolist(), strict=True):
+                listed_under[site] = listed_under.pop(site, number)
+        for site, number in listed_under.items():
+            lists = self._site_lists[self._sublattice_of_site[site]]
+            lists[number] = lists[number][lists[number] != site]
+            current = int(self._occupations[site])
+            lists[current] = np.concatenate((lists[current], (site,)))
+
+    def _rebuild_lists(self) -> None:
+        """Rebuild the lists of every sublattice with a changed site."""
+        changed = _in_order_of_last_occurrence(
+            np.concatenate([sites for sites, _ in self._pending])
+        )
         is_changed = np.zeros(len(self._occupations), dtype=bool)
         is_changed[changed] = True
         sublattice_of_changed = self._sublattice_of_site[changed]
@@ -216,7 +244,6 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
                 lists[species] = np.concatenate(
                     [sites[~is_changed[sites]], moved[moved_species == species]]
                 )
-        self._clear_pending()
 
 
 def _in_order_of_last_occurrence(sites: np.ndarray) -> np.ndarray:
