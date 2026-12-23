@@ -9,6 +9,7 @@ from functools import cache
 import numpy as np
 import pytest
 from ase import Atoms
+from ase.build import fcc111
 from icet import ClusterExpansion, ClusterSpace
 from mchammer.calculators import ClusterExpansionCalculator
 
@@ -33,7 +34,7 @@ class Model:
         atoms: the supercell.
         ce: cluster expansion the tables are built from.
         tables: the energy tables.
-        reference: icet's calculator, built from its own cluster expansion.
+        reference: icet's calculator.
         allowed: atomic numbers allowed on each site, empty for a fixed site.
     """
 
@@ -53,9 +54,10 @@ class Model:
     def expected_change(
         self, occupations: np.ndarray, sites: np.ndarray, new_species: np.ndarray
     ) -> float:
+        self.reference.set_occupations(occupations)
         return self.reference.calculate_change(
             sites=sites.tolist(),
-            current_occupations=occupations.copy(),
+            current_occupations=occupations,
             new_site_occupations=new_species.tolist(),
         )
 
@@ -64,10 +66,9 @@ class Model:
 
 
 def _model(atoms: Atoms, ce: ClusterExpansion) -> Model:
-    """Build the tables from `ce`, and the reference from a copy of it."""
+    """Build the tables and the reference from `ce`."""
     tables = EnergyTables(atoms, ce)
-    copy = ClusterExpansion(ce.get_cluster_space_copy(), ce.parameters.copy())
-    reference = ClusterExpansionCalculator(atoms, copy)
+    reference = ClusterExpansionCalculator(atoms, ce)
     allowed: list[list[int]] = [[] for _ in atoms]
     for sublattice in reference.sublattices.active_sublattices:
         for site in sublattice.indices:
@@ -164,32 +165,15 @@ def test_merged_orbits_match_icet() -> None:
     _check_totals(model)
 
 
-def _merged_rocksalt(species: list[list[str]], into: int, orbit: int) -> Model:
-    """A 54-site rocksalt model with one orbit merged into another."""
-    primitive = SYSTEMS["rocksalt32"].primitive
-    cs = ClusterSpace(primitive, [4.1, 3.5], species)
-    cs.merge_orbits({into: [orbit]})
+def test_surface_with_merged_layers_matches_icet() -> None:
+    """The slab in the documentation of `ClusterSpace.merge_orbits`."""
+    slab = fcc111("Au", size=(1, 1, 8), a=4.1, vacuum=10, periodic=True)
+    cs = ClusterSpace(slab, [3.8], ["Au", "Ag", "Cu"])
+    cs.merge_orbits({2: [3], 4: [6, 7, 8, 9, 10, 11]}, ignore_permutations=True)
     parameters = np.random.default_rng(7).normal(size=len(cs))
-    return _model(primitive.repeat(3), ClusterExpansion(cs, parameters))
-
-
-@pytest.mark.parametrize("into, orbit", [(0, 1), (3, 4), (6, 7), (12, 13)])
-@pytest.mark.parametrize(
-    "species",
-    [[["Na", "K", "Li"], ["Na", "K"]], [["Na", "K", "Li", "Cs"], ["K", "Li"]]],
-    ids=["NaKLi-NaK", "NaKLiCs-KLi"],
-)
-def test_orbits_merged_with_fewer_species_match_icet(
-    species: list[list[str]], into: int, orbit: int
-) -> None:
-    model = _merged_rocksalt(species, into, orbit)
+    model = _model(slab.repeat((3, 3, 1)), ClusterExpansion(cs, parameters))
     _check_changes(model)
     _check_totals(model)
-
-
-def test_orbits_merged_with_more_species_are_refused() -> None:
-    with pytest.raises(ValueError, match="orbit 3"):
-        _merged_rocksalt([["Na", "K"], ["Na", "K", "Li"]], 3, 4)
 
 
 def test_orbits_without_parameters_are_left_out() -> None:

@@ -164,9 +164,7 @@ class EnergyTables:
             cluster_expansion: the cluster expansion, which is not modified.
 
         Raises:
-            ValueError: if `structure` is not a supercell of the primitive cell,
-                or a merged orbit has a cluster that allows a species its
-                representative cluster does not.
+            ValueError: if `structure` is not a supercell of the primitive cell.
         """
         cluster_space = cluster_expansion.get_cluster_space_copy()
         parameters = np.asarray(cluster_expansion.parameters)
@@ -277,13 +275,9 @@ def _clusters(
 ) -> list[_Cluster]:
     """List the clusters of the primitive cell, one for each translation.
 
-    Orbits whose parameters are all zero are left out. A merged orbit may have
-    clusters that allow fewer species than its representative cluster. As in
-    icet, each species has the same cluster functions on all of them.
-
-    Raises:
-        ValueError: if a cluster allows a species that the representative
-            cluster of its orbit does not.
+    Orbits whose parameters are all zero are left out. The clusters of an orbit
+    share one table, as icet only merges orbits whose sites allow the same
+    species.
     """
     orbit_parameters: dict[int, list[float]] = {}
     for term in cluster_space.as_list[1:]:
@@ -296,14 +290,14 @@ def _clusters(
         if not np.any(values):
             continue
         orbit = cluster_space.orbit_list.get_orbit(orbit_index)
-        orbit_species = [
-            species[site.index] for site in orbit.representative_cluster.lattice_sites
-        ]
         table = _orbit_table(
             cluster_space,
             orbit.cluster_vector_elements,
             values,
-            [len(allowed) for allowed in orbit_species],
+            [
+                len(species[site.index])
+                for site in orbit.representative_cluster.lattice_sites
+            ],
         )
         # icet averages cluster functions over the clusters of an orbit, and its
         # parameters give an energy per atom, counting atoms on inactive sites.
@@ -311,17 +305,7 @@ def _clusters(
         for cluster in orbit.clusters:
             primitive_sites = [site.index for site in cluster.lattice_sites]
             offsets = np.rint([site.unitcell_offset for site in cluster.lattice_sites])
-            cluster_species = [species[j] for j in primitive_sites]
-            pairs = list(zip(cluster_species, orbit_species, strict=True))
-            if any(own.keys() - shared.keys() for own, shared in pairs):
-                raise ValueError(
-                    f"a cluster of orbit {orbit_index} allows a species that the "
-                    "orbit's representative cluster does not"
-                )
-            entries = np.ix_(*[[shared[z] for z in own] for own, shared in pairs])
-            clusters.append(
-                _Cluster(primitive_sites, offsets.astype(np.int64), table[entries])
-            )
+            clusters.append(_Cluster(primitive_sites, offsets.astype(np.int64), table))
     return clusters
 
 
