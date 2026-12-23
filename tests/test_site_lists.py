@@ -140,8 +140,9 @@ def _swap(
     return [[int(x) for x in part] for part in swap], random.getstate()
 
 
-@pytest.mark.parametrize("filtered_by", [None, "allowed_species", "allowed_sites"])
-def test_swaps_match_icets(filtered_by: str | None) -> None:
+@pytest.mark.parametrize("by_species", [False, True])
+@pytest.mark.parametrize("by_site", [False, True])
+def test_swaps_match_icets(by_species: bool, by_site: bool) -> None:
     icets, ours = _managers()
     rng = np.random.default_rng(2)
     for step in range(500):
@@ -151,10 +152,12 @@ def test_swaps_match_icets(filtered_by: str | None) -> None:
         index = step % 2
         sublattice = icets.sublattices[index]
         filters = {}
-        if filtered_by == "allowed_species":
-            filters[filtered_by] = [int(z) for z in sublattice.atomic_numbers[:2]]
-        elif filtered_by == "allowed_sites":
-            filters[filtered_by] = [int(s) for s in sublattice.indices[:40]]
+        if by_species:
+            pair = rng.choice(sublattice.atomic_numbers, 2, replace=False)
+            filters["allowed_species"] = pair.tolist()
+        if by_site:
+            # Includes sites of the other sublattice.
+            filters["allowed_sites"] = rng.permutation(N_SITES)[:80].tolist()
         assert _swap(ours, step, index, filters) == _swap(icets, step, index, filters)
 
 
@@ -236,6 +239,14 @@ def test_swap_on_a_uniform_sublattice_raises() -> None:
     ours = DeferredSiteLists(*_rocksalt(uniform=True))
     with pytest.raises(SwapNotPossibleError):
         ours.get_swapped_state(0)
+
+
+@pytest.mark.parametrize("allowed_sites", [[], [0]])
+def test_swap_without_two_allowed_sites_raises(allowed_sites: list[int]) -> None:
+    _, ours = _managers()
+    index = ours.sublattices.get_sublattice_index_from_site_index(0)
+    with pytest.raises(SwapNotPossibleError):
+        ours.get_swapped_state(index, allowed_sites=allowed_sites)
 
 
 def _large_manager(

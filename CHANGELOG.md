@@ -26,9 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Accepted moves are faster in large supercells, most of all for moves that
-  change many sites, in canonical, Wang-Landau and window-seeding runs. Runs
-  with the same seed give the same results, and existing checkpoints resume as
-  before.
+  change many sites, in canonical, Wang-Landau and window-seeding runs. So are
+  swaps restricted with ``allowed_species``. Runs with the same seed give the
+  same results, and existing checkpoints resume as before.
 - In supercells of 400 sites or more, the private ``_sites_by_species``
   attribute of an ensemble's ``configuration`` holds numpy arrays instead of
   lists. Custom moves and ensembles that read it must treat the arrays as

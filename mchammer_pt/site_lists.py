@@ -48,6 +48,7 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
     def __init__(self, structure: Atoms, sublattices: Sublattices) -> None:
         super().__init__(structure, sublattices)
         n_sites = len(self._occupations)
+        self._sites_of_sublattice = [sublattice.indices for sublattice in sublattices]
         self._sublattice_of_site = np.zeros(n_sites, dtype=int)
         self._is_allowed = np.zeros((len(sublattices), _N_ATOMIC_NUMBERS), dtype=bool)
         for index, sublattice in enumerate(sublattices):
@@ -124,52 +125,32 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
         Raises:
             SwapNotPossibleError: if there is no pair of sites to exchange.
         """
-        if allowed_species is not None or allowed_sites is not None:
-            return super().get_swapped_state(
-                sublattice_index, allowed_species, allowed_sites
-            )
-        try:
-            first = random.choice(self.sublattices[sublattice_index].indices)
-        except IndexError:
-            raise SwapNotPossibleError(
-                f"Sublattice {sublattice_index} is empty."
-            ) from None
-        second = self._pick_partner(sublattice_index, first)
-        return [first, second], [self._occupations[second], self._occupations[first]]
-
-    def _pick_partner(self, sublattice_index: int, site: int) -> int:
-        """Pick a random site on the sublattice holding another species.
-
-        The candidates are the site lists of the other species placed end to
-        end, indexed by position without being joined.
-
-        Args:
-            sublattice_index: sublattice holding `site`.
-            site: the first site of the swap.
-
-        Raises:
-            SwapNotPossibleError: if every site holds the species on `site`.
-        """
-        current = self._occupations[site]
-        # The set expression fixes the order of the species, as in icet.
-        others = set(self.sublattices.get_allowed_numbers_on_site(site)) - set(
-            [current]
-        )
         lists = self._sites_by_species[sublattice_index]
-        candidates = [lists[species] for species in others]
-        total = sum(len(sites) for sites in candidates)
-        if not total:
+        groups: Sequence[np.ndarray | list[int]]
+        if allowed_species is None:
+            groups = [self._sites_of_sublattice[sublattice_index]]
+        else:
+            # icet takes the sites of each species in increasing order here.
+            groups = [np.sort(lists[species]) for species in allowed_species]
+        first = _pick_site(groups, allowed_sites)
+        if first is None:
+            raise SwapNotPossibleError(
+                f"No site to swap on sublattice {sublattice_index}."
+            )
+
+        current = self._occupations[first]
+        if allowed_species is None:
+            allowed_species = self.sublattices[sublattice_index].atomic_numbers
+        # The set expression fixes the order of the species, as in icet.
+        others = set(allowed_species) - set([current])
+        second = _pick_site([lists[species] for species in others], allowed_sites)
+        if second is None:
             symbol = atomic_number_to_chemical_symbol([current])[0]
             raise SwapNotPossibleError(
-                f"Cannot swap on sublattice {sublattice_index} since it is full "
-                f"of {symbol} species."
+                f"No site on sublattice {sublattice_index} to swap with a site "
+                f"holding {symbol}."
             )
-        position = random.randrange(total)
-        for sites in candidates:
-            if position < len(sites):
-                break
-            position -= len(sites)
-        return sites[position]
+        return [first, second], [self._occupations[second], current]
 
     def _check_update(self, sites: np.ndarray, species: np.ndarray) -> None:
         """Raise `ValueError` if an update cannot be made."""
@@ -244,6 +225,39 @@ class DeferredSiteLists(ConfigurationManager):  # type: ignore[misc]
                 lists[species] = np.concatenate(
                     [sites[~is_changed[sites]], moved[moved_species == species]]
                 )
+
+
+def _pick_site(
+    groups: Sequence[np.ndarray | list[int]], allowed_sites: list[int] | None
+) -> int | None:
+    """Pick a random site from groups of sites placed end to end.
+
+    Args:
+        groups: sites to pick from.
+        allowed_sites: if given, the only sites that may be picked.
+
+    Returns:
+        The site, or `None` if there is none to pick.
+    """
+    if allowed_sites is not None:
+        candidates: list[int] = []
+        for sites in groups:
+            if isinstance(sites, np.ndarray):
+                # Plain ints are quicker to put in a set than numpy ones.
+                sites = sites.tolist()
+            candidates.extend(sites)
+        # The set expression fixes the order of the sites, as in icet.
+        groups = [list(set(candidates).intersection(allowed_sites))]
+    total = sum(len(sites) for sites in groups)
+    if not total:
+        return None
+    # Indexed by position, as joining the groups would copy every site.
+    position = random.randrange(total)
+    for sites in groups:
+        if position < len(sites):
+            break
+        position -= len(sites)
+    return sites[position]
 
 
 def _in_order_of_last_occurrence(sites: np.ndarray) -> np.ndarray:
