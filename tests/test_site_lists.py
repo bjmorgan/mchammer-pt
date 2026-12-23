@@ -142,6 +142,19 @@ def test_assigned_lists_replace_saved_changes() -> None:
     assert _lists(ours) == saved
 
 
+def test_replacing_every_occupation_discards_saved_changes() -> None:
+    icets, deferred = _managers()
+    original = icets.occupations
+    sites, species = _random_update(icets, np.random.default_rng(6))
+    for manager in (icets, deferred):
+        manager.update_occupations(sites, species)
+        manager.set_occupations(original)
+
+    assert deferred.n_pending == 0
+    assert _lists(deferred) == _lists(icets)
+    np.testing.assert_array_equal(deferred.occupations, original)
+
+
 def test_saved_changes_stay_bounded() -> None:
     _, ours = _managers()
     rng = np.random.default_rng(4)
@@ -208,6 +221,19 @@ def test_install_keeps_the_order_of_the_lists() -> None:
     assert type(installed) is DeferredSiteLists
     assert _lists(installed) == _lists(icets)
     np.testing.assert_array_equal(installed.occupations, icets.occupations)
+
+
+def test_install_keeps_the_neighbour_constraint() -> None:
+    icets, _ = _managers(VACANCY_AND_SINGLE)
+    first, second = np.flatnonzero(icets.occupations == 0)[:2].tolist()
+    icets.set_neighbor_sites_to_avoid({first: [second], second: [first]})
+    ensemble = SimpleNamespace(configuration=icets)
+
+    install_deferred_site_lists(ensemble)
+
+    installed = ensemble.configuration
+    assert installed.neighbor_sites_to_avoid == icets.neighbor_sites_to_avoid
+    assert installed.is_constraint_violated([first, second], [11, 11])
 
 
 def test_install_leaves_another_configuration_manager_alone() -> None:

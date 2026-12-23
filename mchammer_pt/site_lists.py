@@ -226,8 +226,9 @@ def _in_order_of_last_occurrence(sites: np.ndarray) -> np.ndarray:
 def install_deferred_site_lists(ensemble: BaseEnsemble) -> None:
     """Give an ensemble a `DeferredSiteLists` configuration manager.
 
-    The configuration and the order of the site lists carry over. An
-    ensemble with its own `ConfigurationManager` subclass is left alone.
+    The configuration, the order of the site lists and any neighbour
+    constraint carry over. An ensemble with its own `ConfigurationManager`
+    subclass is left alone.
 
     Args:
         ensemble: ensemble whose `configuration` is replaced.
@@ -237,4 +238,5 @@ def install_deferred_site_lists(ensemble: BaseEnsemble) -> None:
         return
     deferred = DeferredSiteLists(current.structure, current.sublattices)
     deferred._sites_by_species = current._sites_by_species
+    deferred.set_neighbor_sites_to_avoid(current.neighbor_sites_to_avoid)
     ensemble.configuration = deferred
