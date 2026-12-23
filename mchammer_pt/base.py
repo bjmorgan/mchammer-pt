@@ -12,6 +12,7 @@ Ensemble-specific subclasses override exactly one method:
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from pathlib import Path
@@ -76,6 +77,9 @@ class BaseParallelTempering(ABC):
         # reads it to trim the pre-allocated per-cycle history to its true
         # length so a checkpoint carries no zero-padded phantom cycles.
         self.cycles_in_segment = 0
+        # Cycles executed since the run began, over every `run()` segment
+        # and resume. Sets which pairs exchange next.
+        self._cycles_completed = 0
         self._template_atoms: Atoms = template_atoms.copy()  # type: ignore[no-untyped-call]
 
     # --- public API ----
@@ -223,6 +227,7 @@ class BaseParallelTempering(ABC):
             history.energies_per_cycle[c + 1] = self._pool.current_energies()
             history.replica_labels_per_cycle[c + 1] = self._replica_labels
             self.cycles_in_segment = c + 1
+            self._cycles_completed += 1
             for cb in self._cycle_callbacks:
                 cb.on_cycle_end(c, n_cycles, history)
         return history
@@ -248,16 +253,42 @@ class BaseParallelTempering(ABC):
 
     # --- internals ----
 
+    def _restore_exchange_state(
+        self,
+        *,
+        replica_labels: np.ndarray,
+        rng_state: str,
+        cycles_completed: int,
+    ) -> None:
+        """Restore the state that decides future exchanges from a checkpoint.
+
+        Args:
+            replica_labels: the replica label at each position.
+            rng_state: JSON-encoded state of the exchange-proposal RNG.
+            cycles_completed: cycles executed before the checkpoint.
+        """
+        self._replica_labels = replica_labels
+        self._rng.bit_generator.state = json.loads(rng_state)
+        self._cycles_completed = cycles_completed
+
     def _exchange_phase(self, cycle: int, history: ExchangeHistory) -> None:
         """Propose and apply exchanges for one cycle's active boundaries.
 
         Active boundaries (even/odd alternation) are non-overlapping, so
         the per-boundary matchings are disjoint; accepted swaps across all
         active boundaries are collected and applied in one batch.
+
+        The alternation carries on from one `run()` to the next, so that a
+        run split into several calls attempts the same pairs as a single
+        call.
+
+        Args:
+            cycle: index within the current `run()`, passed to callbacks.
+            history: history to record the attempts in.
         """
         n_replicas = len(self._pool)
         accepted: list[tuple[int, int, int, int]] = []
-        for pair in pair_set_for_cycle(n_replicas, cycle):
+        for pair in pair_set_for_cycle(n_replicas, self._cycles_completed):
             self._propose_boundary(int(pair), int(pair) + 1, cycle, history, accepted)
         if accepted:
             self._pool.apply_swaps(accepted)

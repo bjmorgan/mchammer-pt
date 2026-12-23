@@ -449,7 +449,10 @@ def test_checkpoint_writer_rejects_non_positive_interval(toy_ce, toy_atoms, tmp_
 
 
 def test_resume_is_bit_identical(toy_ce, large_atoms, tmp_path):
-    """A:N + B:M, concatenated, equals a single-run-of-(N+M)."""
+    """A:N + B:M, concatenated, equals a single-run-of-(N+M).
+
+    N is odd, so the resumed run starts with the odd pairs.
+    """
     from mchammer_pt import CanonicalParallelTempering
     from mchammer_pt.history import ExchangeHistory
 
@@ -457,14 +460,14 @@ def test_resume_is_bit_identical(toy_ce, large_atoms, tmp_path):
     history_full = pt_full.run(n_cycles=20)
 
     pt_a = _short_pt(toy_ce, large_atoms)
-    history_a = pt_a.run(n_cycles=10)
+    history_a = pt_a.run(n_cycles=7)
     path = tmp_path / "ckpt.h5"
     pt_a.save_checkpoint(path)
 
     pt_b = CanonicalParallelTempering.resume(
         path, cluster_expansion=toy_ce
     )
-    history_b = pt_b.run(n_cycles=10)
+    history_b = pt_b.run(n_cycles=13)
 
     combined = ExchangeHistory.concatenate(history_a, history_b)
     np.testing.assert_array_equal(
@@ -612,6 +615,8 @@ def test_resume_process_pool_round_trips(toy_ce, toy_atoms, tmp_path):
 
     assert history_b.energies_per_cycle.shape == (6, 3)
     assert np.all(np.isfinite(history_b.energies_per_cycle))
+    # Cycles 5 to 9: odd, even, odd, even, odd.
+    assert history_b.swap_attempted.tolist() == [2, 3]
 
 
 def test_resume_rejects_mismatched_ce(toy_ce, toy_atoms, toy_cluster_space, tmp_path):

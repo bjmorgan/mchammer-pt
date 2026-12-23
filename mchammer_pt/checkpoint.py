@@ -621,11 +621,11 @@ def completed_cycles(
     containers: Sequence[BaseDataContainer],
     block_size: int,
 ) -> int:
-    """Completed REWL cycles inferred from the restored walker MC steps.
+    """Completed cycles inferred from the restored walker MC steps.
 
-    In REWL every active walker advances one block of ``block_size`` MC
-    trial steps per cycle, so a walker's restored ``step`` equals
-    ``cycles_run * block_size``. Walkers that converge early stop
+    Every active walker advances one block of ``block_size`` MC trial
+    steps per cycle, so a walker's restored ``step`` equals
+    ``cycles_run * block_size``. REWL walkers that converge early stop
     advancing (icet's ``_terminate_sampling`` short-circuit) and freeze
     at a lower step, so the orchestrator's completed-cycle count is the
     ``max`` across walkers, not any single walker's value. A walker that
@@ -636,9 +636,9 @@ def completed_cycles(
     each walker's step to be an exact multiple.
 
     The step is read from each container's ``_last_state["last_step"]``
-    -- the field ``WangLandauReplica`` restores on resume -- so the count
-    is correct for padded legacy checkpoints and cumulative across
-    chained resumes, unlike the per-cycle history length.
+    -- the field replicas restore on resume -- so the count is correct
+    for padded legacy checkpoints and cumulative across chained resumes,
+    unlike the per-cycle history length.
 
     Args:
         containers: per-walker data containers, e.g. as returned by

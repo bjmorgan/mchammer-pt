@@ -87,6 +87,17 @@ def test_always_accept_permutes_replica_labels(toy_ce, toy_atoms):
     assert any(not np.array_equal(row, identity) for row in labels[1:])
 
 
+def test_pair_sets_alternate_across_runs(toy_ce, toy_atoms):
+    pt = _AlwaysRejectPT(
+        pool=_pool(toy_ce, toy_atoms),
+        block_size=10,
+        random_seed=0,
+        template_atoms=toy_atoms,
+    )
+    attempted = [pt.run(n_cycles=1).swap_attempted.tolist() for _ in range(4)]
+    assert attempted == [[1, 0], [0, 1], [1, 0], [0, 1]]
+
+
 def test_accepted_exchange_actually_swaps_configurations(toy_ce, toy_atoms):
     """On accept, the pool's occupation vectors are actually exchanged.
 
