@@ -58,9 +58,7 @@ def _compute_ce_identity(cluster_expansion: ClusterExpansion) -> str:
     """Identity of a cluster expansion, determined by its non-zero terms.
 
     Zero-parameter terms do not contribute to the energy, so they do not
-    affect the identity. Checkpoints written with icet 3.2 hold the
-    identity without them, because its calculator removed them from the
-    caller's expansion.
+    affect the identity.
     """
     pruned = cluster_expansion.copy()
     pruned.prune()
@@ -114,6 +112,12 @@ def _validate_ce_identity(
     (`_compute_ce_identity`) or a hash of the expansion including its
     zero terms (`_hash_cluster_expansion`); either is accepted.
 
+    Versions before 0.28.0 hashed the expansion as it stood. With icet
+    3.2, whose calculator removed zero terms from the caller's
+    expansion, serial runs therefore stored a hash without the zero
+    terms. Process-pool runs normally stored one with them, because
+    their calculators are built in the worker processes.
+
     Args:
         path: Checkpoint file, named in the error message.
         meta: Checkpoint metadata holding ``ce_identity``.
@@ -130,7 +134,9 @@ def _validate_ce_identity(
     raise ValueError(
         f"{path}: CE identity mismatch. The checkpoint was "
         f"written against a different cluster_expansion than "
-        f"the one supplied. Use `pt.final_configurations()` "
+        f"the one supplied. If the supplied expansion has been "
+        f"pruned, supply the unpruned original. "
+        f"Use `pt.final_configurations()` "
         f"plus a fresh orchestrator if you intend to continue "
         f"under a different CE."
     )
