@@ -12,6 +12,7 @@ from mchammer_pt.parallel.processes import (
     _merge_per_window_stats,
 )
 from tests._in_process_worker import InProcessWorkerConn
+from tests._reset_connection import ResetConnection
 from tests._wl_fixtures import (
     distinct_in_window_pair,
     make_wl_atoms,
@@ -159,6 +160,24 @@ def _wl_pool_factory_kwargs(tmp_path):
         )
     )
     return ce_path, atoms, e0
+
+
+def test_process_wl_pool_shutdown_continues_past_a_reset_connection(tmp_path):
+    ce_path, atoms, e0 = _wl_pool_factory_kwargs(tmp_path)
+    pool = ProcessWangLandauPool(
+        ce_path=ce_path,
+        initial_atoms=[atoms, atoms],
+        windows=[(e0 - 50.0, e0 + 50.0), (e0 - 50.0, e0 + 50.0)],
+        energy_spacing=0.1,
+        seeds=[0, 1],
+    )
+    processes = [slot.workers[0][0] for slot in pool._slots]
+    pool._slots[0].workers[0][1].close()
+    pool._slots[0].workers[0] = (processes[0], ResetConnection())
+
+    pool.shutdown()
+
+    assert not any(process.is_alive() for process in processes)
 
 
 def test_process_wl_pool_per_window_stats_returns_metrics(tmp_path):

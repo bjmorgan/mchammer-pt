@@ -9,6 +9,7 @@ import pytest
 
 from mchammer_pt import ObservablePool, ProcessPool, ReplicaPool, SerialPool
 from mchammer_pt.replica import Replica
+from tests._reset_connection import ResetConnection
 
 
 def _make_serial(toy_ce, toy_atoms) -> SerialPool:
@@ -247,6 +248,17 @@ def test_process_pool_data_containers_nonempty_after_advance(
             assert len(dc.data) > 0
     finally:
         pool.shutdown()
+
+
+def test_shutdown_continues_past_a_reset_connection(toy_ce, toy_atoms, tmp_path):
+    pool = _make_process(toy_ce, toy_atoms, tmp_path)
+    processes = [process for process, _ in pool._workers]
+    pool._workers[0][1].close()
+    pool._workers[0] = (processes[0], ResetConnection())
+
+    pool.shutdown()
+
+    assert not any(process.is_alive() for process in processes)
 
 
 def test_shutdown_is_idempotent_on_both_pools(toy_ce, toy_atoms, tmp_path: Path):

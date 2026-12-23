@@ -235,7 +235,7 @@ class ProcessPool:
             _, conn = self._workers[i]
             try:
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
 
     def _recv_or_abort_attach(
@@ -582,7 +582,7 @@ class ProcessPool:
             try:
                 conn.send(("SHUTDOWN",))
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
             conn.close()
         for process, _ in self._workers:
@@ -1025,7 +1025,7 @@ class ProcessWangLandauPool:
         for conn in conns:
             try:
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
 
     def _recv_or_abort_attach(
@@ -1806,7 +1806,7 @@ class ProcessWangLandauPool:
                 try:
                     conn.send(("SHUTDOWN",))
                     conn.recv()
-                except (EOFError, BrokenPipeError):
+                except (EOFError, ConnectionError):
                     pass
                 conn.close()
         for slot in self._slots:

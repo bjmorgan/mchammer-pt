@@ -13,6 +13,7 @@ from mchammer_pt.parallel._comms import (
     recv_reply,
     request,
 )
+from tests._reset_connection import ResetConnection
 
 
 class TestRecvReply:
@@ -47,6 +48,10 @@ class TestRecvReply:
         child.close()
         with pytest.raises(RuntimeError, match="exited unexpectedly"):
             recv_reply(parent, "ENERGY", label=0)
+
+    def test_connection_reset_raises_runtime_error(self):
+        with pytest.raises(RuntimeError, match="exited unexpectedly"):
+            recv_reply(ResetConnection(), "ENERGY", label=0)
 
     def test_label_appears_in_error_message(self):
         parent, child = mp.Pipe(duplex=True)
