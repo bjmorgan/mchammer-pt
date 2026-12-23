@@ -19,6 +19,8 @@ from typing import Any, Literal
 import numpy as np
 from ase import Atoms
 from icet import ClusterExpansion
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.observers.base_observer import BaseObserver
 
 from .base import BaseParallelTempering
@@ -26,9 +28,11 @@ from .checkpoint import (
     _compute_ce_identity,
     _compute_ensemble_kwargs_hash,
     _validate_ce_identity,
+    _warn_if_calculator_differs,
     _write_checkpoint,
 )
 from .history import ExchangeHistory, MetaValue
+from .parallel._imports import class_fqn
 from .parallel.backend import WangLandauPool, _RecorderAttach
 from .parallel.processes import ProcessWangLandauPool
 from .parallel.serial import SerialWangLandauPool
@@ -243,6 +247,11 @@ class WangLandauParallelTempering(BaseParallelTempering):
             it. To use the 1/t schedule, pass
             ``ensemble_kwargs={'schedule': '1_over_t'}``.
         ensemble_kwargs: extra kwargs forwarded to ensemble construction.
+        calculator_cls: calculator class used by every walker when this
+            orchestrator constructs the default pool, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. Defaults to
+            icet's `ClusterExpansionCalculator`. Rejected when ``pool`` is
+            supplied directly.
         n_walkers_per_window: number of independent WL walkers per
             window. Accepts either a single ``int`` applied uniformly
             to all windows, or a ``Sequence[int]`` with one value per
@@ -328,6 +337,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         n_walkers_per_window: int | Sequence[int] = 1,
         flatness_mode: FlatnessMode = "pooled",
         merge_cadence: MergeCadence = "at_halve",
@@ -386,14 +396,17 @@ class WangLandauParallelTempering(BaseParallelTempering):
         )
 
         if pool is not None and (
-            ensemble_cls is not CoordinatedWangLandauEnsemble or ensemble_kwargs
+            ensemble_cls is not CoordinatedWangLandauEnsemble
+            or ensemble_kwargs
+            or calculator_cls is not ClusterExpansionCalculator
         ):
             raise ValueError(
-                "ensemble_cls / ensemble_kwargs cannot be combined with an "
-                "explicit pool=; the pool already owns its replicas. Pass "
-                "these kwargs only when letting WangLandauParallelTempering "
-                "build the default SerialWangLandauPool, or use "
-                "process_pool(...) which forwards them."
+                "ensemble_cls / ensemble_kwargs / calculator_cls cannot be "
+                "combined with an explicit pool=; the pool already owns its "
+                "replicas. Pass these kwargs only when letting "
+                "WangLandauParallelTempering build the default "
+                "SerialWangLandauPool, or use process_pool(...) which "
+                "forwards them."
             )
         if pool is None:
             from .wl_window_group import WangLandauWindowGroup
@@ -412,6 +425,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
                         random_seed=walker_seeds[w][j],
                         ensemble_cls=ensemble_cls,
                         ensemble_kwargs=ensemble_kwargs,
+                        calculator_cls=calculator_cls,
                         recency_visits_per_bin=recency_visits_per_bin,
                         dos_snapshot_ratio=dos_snapshot_ratio,
                         one_over_t_entry=one_over_t_entry,
@@ -488,6 +502,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             pool.ensemble_kwargs_hash
             or _compute_ensemble_kwargs_hash(ensemble_kwargs)
         )
+        self._calculator_cls_fqn = pool.calculator_cls_fqn
 
     @property
     def windows(self) -> list[tuple[float | None, float | None]]:
@@ -541,7 +556,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
 
         Contains the window edges, energy spacing, flatness mode,
         merge cadence, recency visits per bin, DOS snapshot ratio,
-        and walkers-per-window boundary array.
+        walkers-per-window boundary array, and calculator class name.
         """
         return {
             "windows": _windows_to_array(self._windows),
@@ -562,6 +577,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             "walkers_per_window": np.asarray(
                 self._walkers_per_window, dtype=np.int32
             ),
+            "calculator_cls_fqn": self._calculator_cls_fqn,
         }
 
     def record_observable(
@@ -697,6 +713,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
         _frozen: bool = False,
     ) -> WangLandauParallelTempering:
@@ -727,6 +744,10 @@ class WangLandauParallelTempering(BaseParallelTempering):
         resume across software environments (differing Python, numpy, or
         platform) where the pickle of identical move objects differs;
         bit-identical continuation is not guaranteed.
+
+        ``calculator_cls`` is the calculator class for the resumed run,
+        with the same meaning as at original construction. It may differ
+        from the one the checkpoint records, which gives a `UserWarning`.
         """
         import json
 
@@ -743,17 +764,22 @@ class WangLandauParallelTempering(BaseParallelTempering):
         _, containers, meta = read_hdf5(path)
         _validate_wl_schema_version(path, meta.get("schema_version"))
         _validate_ce_identity(path, meta, cluster_expansion)
-        expected_ensemble_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        expected_ensemble_fqn = class_fqn(ensemble_cls)
         if meta["ensemble_cls_fqn"] != expected_ensemble_fqn:
             raise ValueError(f"{path}: ensemble_cls FQN mismatch.")
+        caller = "measure_from_checkpoint" if _frozen else "resume"
+        # `measure_from_checkpoint` adds a frame between the user and here.
+        stacklevel = 4 if _frozen else 3
         _validate_kwargs_hash(
             path,
             meta,
             ensemble_kwargs,
-            "resume",
+            caller,
             allow_mismatch=allow_kwargs_mismatch,
+            stacklevel=stacklevel,
+        )
+        _warn_if_calculator_differs(
+            path, meta, calculator_cls, caller, stacklevel=stacklevel
         )
 
         windows = _array_to_windows(np.asarray(meta["windows"]))
@@ -828,6 +854,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
                         random_seed=walker_seeds[g][w],
                         ensemble_cls=ensemble_cls,
                         ensemble_kwargs=ensemble_kwargs,
+                        calculator_cls=calculator_cls,
                         sites_by_species=replica_extras[flat_idx]["sites_by_species"],
                         recency_visits_per_bin=recency_visits_per_bin,
                         dos_snapshot_ratio=dos_snapshot_ratio,
@@ -937,6 +964,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
     ) -> WangLandauParallelTempering:
         """Load a converged checkpoint in frozen measurement mode.
@@ -974,6 +1002,8 @@ class WangLandauParallelTempering(BaseParallelTempering):
                 software environments where the pickle of identical move
                 objects differs; bit-identical continuation is not
                 guaranteed.
+            calculator_cls: calculator class; same semantics as for
+                ``resume``.
 
         Returns:
             A `WangLandauParallelTempering` in frozen measurement mode.
@@ -983,6 +1013,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             cluster_expansion=cluster_expansion,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
             allow_kwargs_mismatch=allow_kwargs_mismatch,
             _frozen=True,
         )
@@ -997,6 +1028,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
     ) -> WangLandauParallelTempering:
         """Load a converged checkpoint in frozen-g measurement mode (process pool).
@@ -1030,6 +1062,8 @@ class WangLandauParallelTempering(BaseParallelTempering):
                 software environments where the pickle of identical move
                 objects differs; bit-identical continuation is not
                 guaranteed.
+            calculator_cls: calculator class; same semantics as for
+                ``resume``.
 
         Returns:
             A `WangLandauParallelTempering` backed by a
@@ -1040,6 +1074,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             cluster_expansion=cluster_expansion,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
             allow_kwargs_mismatch=allow_kwargs_mismatch,
             _frozen=True,
         )
@@ -1054,6 +1089,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         allow_kwargs_mismatch: bool = False,
         _frozen: bool = False,
     ) -> WangLandauParallelTempering:
@@ -1098,17 +1134,27 @@ class WangLandauParallelTempering(BaseParallelTempering):
         _, containers, meta = read_hdf5(path)
         _validate_wl_schema_version(path, meta.get("schema_version"))
         _validate_ce_identity(path, meta, cluster_expansion)
-        expected_ensemble_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        expected_ensemble_fqn = class_fqn(ensemble_cls)
         if meta["ensemble_cls_fqn"] != expected_ensemble_fqn:
             raise ValueError(f"{path}: ensemble_cls FQN mismatch.")
+        caller = (
+            "measure_from_checkpoint_process_pool"
+            if _frozen
+            else "resume_process_pool"
+        )
+        # `measure_from_checkpoint_process_pool` adds a frame between the
+        # user and here.
+        stacklevel = 4 if _frozen else 3
         _validate_kwargs_hash(
             path,
             meta,
             ensemble_kwargs,
-            "resume_process_pool",
+            caller,
             allow_mismatch=allow_kwargs_mismatch,
+            stacklevel=stacklevel,
+        )
+        _warn_if_calculator_differs(
+            path, meta, calculator_cls, caller, stacklevel=stacklevel
         )
 
         windows = _array_to_windows(np.asarray(meta["windows"]))
@@ -1176,6 +1222,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             random_seed=random_seed,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
             n_walkers_per_window=walkers_per_window,
             flatness_mode=flatness_mode,
             merge_cadence=merge_cadence,
@@ -1248,6 +1295,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         n_walkers_per_window: int | Sequence[int] = 1,
         flatness_mode: FlatnessMode = "pooled",
         merge_cadence: MergeCadence = "at_halve",
@@ -1261,7 +1309,8 @@ class WangLandauParallelTempering(BaseParallelTempering):
 
         Wraps icet's `get_bins_for_parallel_simulations` for the
         common case of an even split. Power users construct
-        `windows` by hand. The ensemble and policy keywords (``flatness_mode``,
+        `windows` by hand. The ensemble, calculator and policy keywords
+        (``calculator_cls``, ``flatness_mode``,
         ``merge_cadence``, ``recency_visits_per_bin``,
         ``dos_snapshot_ratio``, ``one_over_t_gate``, ``bp_stall_multiple``,
         ``one_over_t_entry``)
@@ -1304,6 +1353,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             data_container_file=data_container_file,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=calculator_cls,
             n_walkers_per_window=n_walkers_per_window,
             flatness_mode=flatness_mode,
             merge_cadence=merge_cadence,
@@ -1329,6 +1379,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         n_walkers_per_window: int | Sequence[int] = 1,
         flatness_mode: FlatnessMode = "pooled",
         merge_cadence: MergeCadence = "at_halve",
@@ -1343,7 +1394,8 @@ class WangLandauParallelTempering(BaseParallelTempering):
 
         Owns CE-write to tempdir and worker spawn; the tempdir is
         cleaned when the returned orchestrator is garbage-collected.
-        The ensemble and policy keywords (``flatness_mode``,
+        The ensemble, calculator and policy keywords (``calculator_cls``,
+        ``flatness_mode``,
         ``merge_cadence``, ``recency_visits_per_bin``,
         ``dos_snapshot_ratio``, ``one_over_t_gate``, ``bp_stall_multiple``,
         ``one_over_t_entry``)
@@ -1375,6 +1427,7 @@ class WangLandauParallelTempering(BaseParallelTempering):
                 n_walkers_per_window=n_walkers_per_window,
                 ensemble_cls=ensemble_cls,
                 ensemble_kwargs=ensemble_kwargs,
+                calculator_cls=calculator_cls,
                 flatness_mode=flatness_mode,
                 merge_cadence=merge_cadence,
                 recency_visits_per_bin=recency_visits_per_bin,

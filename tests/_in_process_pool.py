@@ -19,8 +19,10 @@ from typing import Any
 
 import numpy as np
 from ase import Atoms
+from mchammer.calculators import ClusterExpansionCalculator
 from mchammer.ensembles import CanonicalEnsemble
 
+from mchammer_pt.parallel._imports import class_fqn
 from mchammer_pt.parallel.processes import (
     ProcessPool,
     ProcessWangLandauPool,
@@ -86,9 +88,8 @@ def make_in_process_pool(
         )
         conn = InProcessWorkerConn.for_canonical(replica)
         pool._workers.append((_DummyProcess(), conn))  # type: ignore[arg-type]
-    pool._ensemble_cls_fqn = (
-        f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-    )
+    pool._ensemble_cls_fqn = class_fqn(ensemble_cls)
+    pool._calculator_cls_fqn = class_fqn(ClusterExpansionCalculator)
     pool._ensemble_kwargs_hash = ""
     return pool
 
@@ -187,10 +188,8 @@ def make_in_process_wl_pool(
             one_over_t_gate=one_over_t_gate,  # type: ignore[arg-type]
             bp_stall_multiple=bp_stall_multiple,
         ))
-    pool._ensemble_cls_fqn = (
-        f"{CoordinatedWangLandauEnsemble.__module__}."
-        f"{CoordinatedWangLandauEnsemble.__qualname__}"
-    )
+    pool._ensemble_cls_fqn = class_fqn(CoordinatedWangLandauEnsemble)
+    pool._calculator_cls_fqn = class_fqn(ClusterExpansionCalculator)
     pool._ensemble_kwargs_hash = ""
     # Mirror __init__: prime the per-walker energy cache so current_energies()
     # returns real energies before the first advance_all.

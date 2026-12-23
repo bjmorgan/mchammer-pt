@@ -185,6 +185,35 @@ def test_wl_measure_allow_kwargs_mismatch_warns_and_loads(
             pt.pool.shutdown()
 
 
+@pytest.mark.parametrize(
+    ("saved_hash", "message"),
+    [
+        ("tampered-not-a-real-hash", "ensemble_kwargs hash mismatch"),
+        ("", "not stably hashable"),
+    ],
+    ids=["mismatch", "unhashable"],
+)
+@pytest.mark.parametrize(
+    "label,call,is_pp",
+    _WL_RESUME + _WL_MEASURE,
+    ids=_WL_RESUME_IDS + _WL_MEASURE_IDS,
+)
+def test_wl_kwargs_warning_points_at_the_caller(
+    label, call, is_pp, saved_hash, message, tmp_path
+):
+    """The kwargs warning names the line that called the entry point."""
+    path, ce = _make_wl_checkpoint(tmp_path)
+    with h5py.File(path, "a") as f:
+        f["meta"].attrs["ensemble_kwargs_hash"] = saved_hash
+    with pytest.warns(UserWarning, match=message) as caught:
+        pt = call(path, ce, allow_kwargs_mismatch=True)
+    if is_pp:
+        pt.pool.shutdown()
+    (warning,) = [w for w in caught if message in str(w.message)]
+    # `call` is a lambda in this file, so its line is the caller's.
+    assert warning.filename == __file__
+
+
 # Canonical PT shares the _validate_kwargs_hash guard, so it gets the same
 # flag. Reuses _tamper_kwargs_hash / _tamper_ce_identity (defined above).
 def _make_canonical_checkpoint(tmp_path, toy_ce, toy_atoms):

@@ -174,6 +174,11 @@ class CanonicalPool(ReplicaPool, Protocol):
         """Deterministic hash of extra ensemble kwargs, or ``""`` if unavailable."""
         ...
 
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully qualified name of the calculator class used by this pool."""
+        ...
+
 
 @runtime_checkable
 class WangLandauPool(ReplicaPool, Protocol):
@@ -225,6 +230,11 @@ class WangLandauPool(ReplicaPool, Protocol):
     @property
     def ensemble_kwargs_hash(self) -> str:
         """Deterministic hash of extra ensemble kwargs, or ``""`` if unavailable."""
+        ...
+
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully qualified name of the calculator class used by this pool."""
         ...
 
     def log_g(self, i: int, energy: float) -> float:

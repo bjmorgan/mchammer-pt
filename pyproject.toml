@@ -20,6 +20,7 @@ dependencies = [
     "ase",
     "icet>=4.0",
     "h5py",
+    "numba",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",

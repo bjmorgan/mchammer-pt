@@ -21,6 +21,8 @@ import numpy as np
 from ase import Atoms
 from ase.units import kB
 from icet import ClusterExpansion, ClusterSpace
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.ensembles import CanonicalEnsemble
 
 from .replica import Replica
@@ -141,6 +143,7 @@ def assert_boltzmann_sampling(
     ensemble_cls: type[CanonicalEnsemble],
     *,
     ensemble_kwargs: Mapping[str, Any] | None = None,
+    calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
     n_samples: int = 10_000,
     sample_interval: int = 50,
     burn_in: int = 5_000,
@@ -161,8 +164,8 @@ def assert_boltzmann_sampling(
     distribution that a kernel stationary at the wrong distribution
     is detected at default tolerance.
 
-    The function constructs a `Replica` with `ensemble_cls` and
-    `ensemble_kwargs`, advances it for `burn_in` trial steps, then
+    The function constructs a `Replica` with `ensemble_cls`,
+    `ensemble_kwargs` and `calculator_cls`, advances it for `burn_in` trial steps, then
     collects `n_samples` samples at `sample_interval` step intervals.
     Empirical class proportions are compared to the analytic Boltzmann
     probabilities; AssertionError is raised if any class deviates by
@@ -175,6 +178,9 @@ def assert_boltzmann_sampling(
             `calculator`, `temperature`, or `random_seed` (set by the
             harness). For ensembles whose construction depends on
             fixture geometry, use the `FIXTURE_CHAIN_INDICES` constant.
+        calculator_cls: Calculator class, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. Defaults to
+            icet's `ClusterExpansionCalculator`.
         n_samples: Number of samples to collect after burn-in.
         sample_interval: MC trial steps between samples.
         burn_in: MC trial steps to advance before sampling.
@@ -208,6 +214,7 @@ def assert_boltzmann_sampling(
         random_seed=seed,
         ensemble_cls=ensemble_cls,
         ensemble_kwargs=ensemble_kwargs,
+        calculator_cls=calculator_cls,
     )
     rep.advance(n_steps=burn_in)
     counts = dict.fromkeys(class_energies, 0)

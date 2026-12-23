@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- ``FastClusterExpansionCalculator`` gives the same energies as icet's
+  ``ClusterExpansionCalculator`` from lookup tables, with faster energy
+  changes.
+- ``calculator_cls`` chooses the calculator, defaulting to icet's. It is
+  accepted by ``CanonicalParallelTempering`` and
+  ``WangLandauParallelTempering`` (constructors, ``process_pool`` and resume
+  methods, ``from_bin_count`` and the ``measure_from_checkpoint`` methods),
+  ``Replica``, ``WangLandauReplica``, ``ProcessPool``,
+  ``ProcessWangLandauPool``, ``seed_window_configs`` and
+  ``assert_boltzmann_sampling``.
+- Checkpoints record the name of the calculator class. Resuming with a
+  different one gives a ``UserWarning``.
+- ``numba`` is a new dependency.
+
+### Changed
+
+- A pool class of your own passed as ``pool=`` needs a ``calculator_cls_fqn``
+  property giving the fully qualified name of its calculator class.
+
+### Fixed
+
+- Warnings about ensemble kwargs from ``measure_from_checkpoint`` and
+  ``measure_from_checkpoint_process_pool`` name that method and point at the
+  line that called it.
+- When a worker process fails at start-up, the pools always raise the worker's
+  own error and shut the other workers down. On Linux they could raise a bare
+  ``ConnectionResetError`` and leave the other workers running. ``shutdown()``
+  also no longer stops part way when a worker has already exited.
+
 ## [0.28.0] - 2026-12-23
 
 ### Added

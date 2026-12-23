@@ -24,6 +24,7 @@ import numpy as np
 from ase import Atoms
 from icet import ClusterExpansion
 from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer_moves import Move
 
 from ..parallel._builder import AtomsSpec
@@ -53,7 +54,7 @@ class _WalkTask:
 
 
 # Per-worker globals, populated by ``_init_worker`` in each spawn child.
-_G_CALC: ClusterExpansionCalculator | None = None
+_G_CALC: BaseCalculator | None = None
 _G_MOVES: list[tuple[Move, float]] | None = None
 _G_ENERGY_SPACING: float = 0.0
 _G_PENALTY: float = 0.0
@@ -67,11 +68,12 @@ def _init_worker(
     energy_spacing: float,
     window_search_penalty: float,
     n_steps: int,
+    calculator_cls: type[BaseCalculator],
 ) -> None:
     """Build the per-worker calculator + constants once per spawn child."""
     global _G_CALC, _G_MOVES, _G_ENERGY_SPACING, _G_PENALTY, _G_N_STEPS
     ce = ClusterExpansion.read(ce_path)
-    _G_CALC = ClusterExpansionCalculator(template.to_atoms(), ce)
+    _G_CALC = calculator_cls(template.to_atoms(), ce)
     _G_MOVES = moves
     _G_ENERGY_SPACING = float(energy_spacing)
     _G_PENALTY = float(window_search_penalty)
@@ -176,7 +178,7 @@ def _validate_inputs(
         _check_importable(move, kind="move")  # type: ignore[arg-type]
 
 
-def _energy(calc: ClusterExpansionCalculator, atoms: Atoms) -> float:
+def _energy(calc: BaseCalculator, atoms: Atoms) -> float:
     return float(calc.calculate_total(occupations=atoms.numbers))
 
 
@@ -184,10 +186,10 @@ def _validate_fill_output(atoms: object, template: Atoms, seed: int) -> Atoms:
     """Validate one ``random_fill`` output at the caller boundary.
 
     ``random_fill`` is a user-supplied callable, and every walk reads its
-    occupation vector against a single ``ClusterExpansionCalculator``
-    bound to ``bottom_anchor``'s fixed index->site mapping. A fill with
-    the same cell and the same set of positions but a *different atom
-    ordering* (e.g. species-grouped instead of the anchor's site order)
+    occupation vector against a single calculator bound to
+    ``bottom_anchor``'s fixed index->site mapping. A fill with the same
+    cell and the same set of positions but a *different atom ordering*
+    (e.g. species-grouped instead of the anchor's site order)
     therefore yields silently wrong energies -- walks target the wrong
     band and windows mis-fill with nothing to surface the cause.
 
@@ -256,6 +258,7 @@ def seed_window_configs(
     random_seed: int,
     params: SeedSearchParams = _DEFAULT_PARAMS,
     anchors: Sequence[str] | None = None,
+    calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
 ) -> list[list[Atoms]]:
     """Fill each window with ``counts[i]`` distinct, in-band start configs.
 
@@ -299,13 +302,19 @@ def seed_window_configs(
         params: search knobs (see :class:`SeedSearchParams`).
         anchors: optional explicit ``"bottom"``/``"top"`` per window;
             ``None`` auto-derives from energies.
+        calculator_cls: calculator class used in the main process and in
+            every worker, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. It must be
+            importable by a spawn worker. Defaults to icet's
+            `ClusterExpansionCalculator`.
 
     Returns:
         One list of ``Atoms`` per window, in window order, each of
         length ``counts[i]`` and all distinct and in-band.
 
     Raises:
-        ValueError: on input validation failure, or if ``random_fill``
+        ValueError: on input validation failure, if ``calculator_cls``
+            cannot be imported by a spawn worker, or if ``random_fill``
             returns a structure incompatible with ``bottom_anchor``.
         RuntimeError: if any window cannot be filled to its target after
             ``params.max_walks_per_window`` rounds, or if a seed-search
@@ -315,6 +324,7 @@ def seed_window_configs(
     _validate_inputs(
         windows, counts, moves, params.max_walks_per_window, energy_spacing
     )
+    _check_importable(calculator_cls, kind="calculator_cls")
     windows = [tuple(w) for w in windows]  # type: ignore[misc]
     counts = [int(c) for c in counts]
     n_windows = len(windows)
@@ -332,7 +342,7 @@ def seed_window_configs(
         cluster_expansion.write(str(ce_path))
 
         # Main-process calculator for e_gs / e_top / GS injection.
-        main_calc = ClusterExpansionCalculator(
+        main_calc = calculator_cls(
             bottom_anchor.copy(),  # type: ignore[no-untyped-call]
             cluster_expansion,
         )
@@ -386,6 +396,7 @@ def seed_window_configs(
                 float(energy_spacing),
                 float(params.window_search_penalty),
                 n_steps,
+                calculator_cls,
             ),
         ) as executor:
             t0 = time.monotonic()

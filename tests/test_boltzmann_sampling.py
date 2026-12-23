@@ -14,11 +14,18 @@ without reimplementing the analytic-Boltzmann math.
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
+import numpy as np
 import pytest
+from ase import Atoms
+from ase.units import kB
+from icet import ClusterExpansion, ClusterSpace
 from mchammer.ensembles import CanonicalEnsemble  # type: ignore[import-untyped]
 
+from mchammer_pt import FastClusterExpansionCalculator
+from mchammer_pt.replica import Replica
 from mchammer_pt.testing import FIXTURE_CHAIN_INDICES, assert_boltzmann_sampling
 
 
@@ -47,6 +54,62 @@ def test_ensemble_samples_correct_boltzmann_distribution(
 ) -> None:
     """Empirical class population matches analytic Boltzmann to 4σ."""
     assert_boltzmann_sampling(ensemble_cls)
+
+
+@pytest.mark.slow
+def test_fast_calculator_samples_correct_boltzmann_distribution() -> None:
+    """The bundled fixture is sampled correctly with the fast calculator."""
+    assert_boltzmann_sampling(
+        CanonicalEnsemble, calculator_cls=FastClusterExpansionCalculator
+    )
+
+
+def test_fast_calculator_samples_three_species_boltzmann_distribution() -> None:
+    """A three-species chain populates every energy as Boltzmann predicts.
+
+    Two each of Cu, Au and Ag on six sites give 90 arrangements, so the
+    exact probability of each distinct energy follows from enumeration.
+    """
+    temperature = 600.0
+    n_samples = 5_000
+    primitive = Atoms("Cu", cell=[1, 5, 5], pbc=True)
+    cluster_space = ClusterSpace(primitive, [2.5], ["Cu", "Au", "Ag"])
+    parameters = 0.02 * np.random.default_rng(0).normal(size=len(cluster_space))
+    ce = ClusterExpansion(cluster_space, parameters)
+    atoms = primitive.repeat((6, 1, 1))
+    atoms.set_chemical_symbols(["Cu", "Cu", "Au", "Au", "Ag", "Ag"])
+
+    energies = []
+    work = atoms.copy()
+    for numbers in set(itertools.permutations(atoms.numbers)):
+        work.set_atomic_numbers(numbers)
+        energies.append(len(work) * ce.predict(work))
+    assert len(energies) == 90
+    levels, multiplicities = np.unique(
+        np.round(energies, 8), return_counts=True
+    )
+    assert len(levels) == 11
+    weights = multiplicities * np.exp(-(levels - levels.min()) / (kB * temperature))
+    expected = weights / weights.sum()
+
+    replica = Replica(
+        ce,
+        atoms,
+        temperature=temperature,
+        random_seed=0,
+        calculator_cls=FastClusterExpansionCalculator,
+    )
+    replica.advance(n_steps=2_000)
+    counts = np.zeros(len(levels))
+    for _ in range(n_samples):
+        replica.advance(n_steps=20)
+        distance = np.abs(levels - replica.current_energy())
+        assert distance.min() < 1e-6
+        counts[distance.argmin()] += 1
+
+    standard_errors = np.sqrt(expected * (1.0 - expected) / n_samples)
+    deviations = np.abs(counts / n_samples - expected) / standard_errors
+    assert deviations.max() < 4.0, deviations
 
 
 @pytest.mark.slow

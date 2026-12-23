@@ -43,7 +43,7 @@ def recv_reply(conn: Connection, expected_op: str, label: Any) -> Any:
     """
     try:
         reply = Reply(*conn.recv())
-    except EOFError as exc:
+    except (EOFError, ConnectionError) as exc:
         raise RuntimeError(
             f"worker {expected_op} ({label}) exited unexpectedly"
         ) from exc
@@ -81,7 +81,7 @@ def request(conn: Connection, msg: tuple[Any, ...], label: Any) -> Any:
     """
     try:
         conn.send(msg)
-    except BrokenPipeError:
+    except ConnectionError:
         raise RuntimeError(f"worker {label!r} pipe broke during send") from None
     return recv_reply(conn, msg[0], label)
 
@@ -106,7 +106,7 @@ def broadcast_gather(
     for conn, label in targets:
         try:
             conn.send(msg)
-        except BrokenPipeError as exc:
+        except ConnectionError as exc:
             raise RuntimeError(
                 f"worker {msg[0]} ({label}) exited unexpectedly"
             ) from exc
@@ -129,7 +129,7 @@ def fanout_gather(
     already replied. The wall-clock cost is therefore the slowest
     worker, not the sum of worker costs.
 
-    Send-phase ``BrokenPipeError`` (worker exited before its send
+    Send-phase ``ConnectionError`` (worker exited before its send
     landed) raises ``RuntimeError`` mid-send: targets earlier in the
     list have already received their message and may continue
     processing, while targets at and after the failure point have
@@ -148,7 +148,7 @@ def fanout_gather(
     for conn, label, msg in targets:
         try:
             conn.send(msg)
-        except BrokenPipeError as exc:
+        except ConnectionError as exc:
             raise RuntimeError(
                 f"worker {msg[0]} ({label}) exited unexpectedly"
             ) from exc

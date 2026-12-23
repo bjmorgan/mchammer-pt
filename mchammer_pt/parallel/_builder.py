@@ -15,6 +15,8 @@ from typing import Any
 import numpy as np
 from ase import Atoms
 from icet import ClusterExpansion
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.ensembles import CanonicalEnsemble
 
 from ..replica import Replica
@@ -87,6 +89,7 @@ class CanonicalBuilder:
     seed: int
     ensemble_cls: type[CanonicalEnsemble]
     ensemble_kwargs: dict[str, Any]
+    calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator
 
     def build(self) -> Replica:
         """Construct the replica from the configured inputs.
@@ -103,6 +106,7 @@ class CanonicalBuilder:
             random_seed=self.seed,
             ensemble_cls=self.ensemble_cls,
             ensemble_kwargs=self.ensemble_kwargs,
+            calculator_cls=self.calculator_cls,
             cluster_expansion_path=self.ce_path,
         )
 
@@ -123,6 +127,7 @@ class WLBuilder:
     dos_snapshot_ratio: float | None
     one_over_t_entry: OneOverTEntry = "window_clock"
     frozen_g: bool = False
+    calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator
 
     def build(self) -> WangLandauReplica:
         """Construct the replica from the configured inputs.
@@ -144,6 +149,7 @@ class WLBuilder:
             random_seed=self.seed,
             ensemble_cls=self.ensemble_cls,
             ensemble_kwargs=ensemble_kwargs,
+            calculator_cls=self.calculator_cls,
             recency_visits_per_bin=self.recency_visits_per_bin,
             dos_snapshot_ratio=self.dos_snapshot_ratio,
             one_over_t_entry=self.one_over_t_entry,

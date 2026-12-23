@@ -22,6 +22,7 @@ from icet import ClusterExpansion
 from mchammer.calculators import (
     ClusterExpansionCalculator,
 )
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.data_containers.base_data_container import (
     BaseDataContainer,
 )
@@ -261,6 +262,9 @@ class WangLandauReplica:
         ensemble_kwargs: extra kwargs forwarded to ensemble construction.
             Reserved names (see `_RESERVED_ENSEMBLE_KWARGS`) cannot
             appear here — they are set by the wrapper.
+        calculator_cls: calculator class, constructed as
+            ``calculator_cls(structure, cluster_expansion)``. Defaults to
+            icet's `ClusterExpansionCalculator`.
         recency_visits_per_bin: EWMA recency window forwarded to the
             ensemble's recency-flatness diagnostic.
         dos_snapshot_ratio: ratio of the 1/t-regime DOS snapshot ladder
@@ -295,6 +299,7 @@ class WangLandauReplica:
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         recency_visits_per_bin: int = 1000,
         dos_snapshot_ratio: float | None = 2.0,
         one_over_t_entry: OneOverTEntry = "window_clock",
@@ -343,7 +348,7 @@ class WangLandauReplica:
                 f"periodic on-disk writes)."
             )
         atoms_copy: Atoms = atoms.copy()  # type: ignore[no-untyped-call]
-        calculator = ClusterExpansionCalculator(atoms_copy, cluster_expansion)
+        calculator = calculator_cls(atoms_copy, cluster_expansion)
         caller_state = random.getstate()
         try:
             self._ensemble: WangLandauEnsemble = ensemble_cls(
@@ -1008,6 +1013,7 @@ class WangLandauReplica:
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         recency_visits_per_bin: int = 1000,
         dos_snapshot_ratio: float | None = 2.0,
         one_over_t_entry: OneOverTEntry = "window_clock",
@@ -1028,6 +1034,9 @@ class WangLandauReplica:
             ensemble_cls: WL ensemble class; defaults to
                 ``CoordinatedWangLandauEnsemble``.
             ensemble_kwargs: extra kwargs forwarded to ensemble construction.
+            calculator_cls: calculator class; same semantics as
+                `WangLandauReplica.__init__`. It need not be the one used at
+                the original run.
             recency_visits_per_bin: EWMA recency window for the ensemble.
             dos_snapshot_ratio: ratio of the 1/t-regime DOS snapshot ladder.
             one_over_t_entry: 1/t entry policy (``"window_clock"`` or
@@ -1054,6 +1063,7 @@ class WangLandauReplica:
             random_seed=random_seed,
             ensemble_cls=ensemble_cls,
             ensemble_kwargs=merged_kwargs,
+            calculator_cls=calculator_cls,
             recency_visits_per_bin=recency_visits_per_bin,
             dos_snapshot_ratio=dos_snapshot_ratio,
             one_over_t_entry=one_over_t_entry,

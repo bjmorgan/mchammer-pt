@@ -89,7 +89,7 @@ class TestBaseWorkerDispatch:
         try:
             self.parent.send(("SHUTDOWN",))
             self.parent.recv()
-        except (EOFError, BrokenPipeError):
+        except (EOFError, ConnectionError):
             pass
         self.thread.join(timeout=5)
 

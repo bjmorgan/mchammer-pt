@@ -373,8 +373,8 @@ def _run_worker_loop(worker: BaseWorker, conn: Connection) -> None:
 
     Builds the replica via ``worker._build_replica``, sends the
     STARTUP handshake, then loops on ``conn.recv()`` dispatching
-    through ``worker._handle``. ``EOFError`` (parent died) and
-    ``_Shutdown`` (clean exit) both close the connection and return.
+    through ``worker._handle``. ``EOFError`` or ``ConnectionError``
+    (parent died) and ``_Shutdown`` (clean exit) end the loop.
 
     Production entry point. Tests that drive the worker in-process
     bypass this loop and invoke ``worker._handle`` directly.
@@ -391,7 +391,7 @@ def _run_worker_loop(worker: BaseWorker, conn: Connection) -> None:
     while True:
         try:
             cmd = conn.recv()
-        except EOFError:
+        except (EOFError, ConnectionError):
             return
         try:
             worker._handle(cmd)

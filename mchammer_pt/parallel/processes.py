@@ -19,6 +19,8 @@ from typing import Any, Literal, cast
 
 import numpy as np
 from ase import Atoms
+from mchammer.calculators import ClusterExpansionCalculator
+from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer.data_containers.base_data_container import (
     BaseDataContainer,
 )
@@ -65,7 +67,7 @@ from ..wl_merge_diagnostics import MergeEvent
 from ..wl_replica import WangLandauReplica, log_g_at
 from ._builder import AtomsSpec, CanonicalBuilder, WLBuilder
 from ._comms import broadcast_gather, fanout_gather, recv_reply, request
-from ._imports import _check_importable, _resolve_replicas
+from ._imports import _check_importable, _resolve_replicas, class_fqn
 from ._worker import _wl_worker, _worker
 
 
@@ -120,6 +122,10 @@ class ProcessPool:
             (`structure`, `calculator`, `temperature`, `random_seed`);
             a clash raises in the worker and surfaces via the
             startup handshake.
+        calculator_cls: calculator class, constructed by every worker's
+            Replica as ``calculator_cls(structure, cluster_expansion)``.
+            The same importability constraint as for ``ensemble_cls``
+            applies.
     """
 
     def __init__(
@@ -131,8 +137,10 @@ class ProcessPool:
         *,
         ensemble_cls: type[CanonicalEnsemble] = CanonicalEnsemble,
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
     ) -> None:
         _check_importable(ensemble_cls, kind="ensemble_cls")
+        _check_importable(calculator_cls, kind="calculator_cls")
         temperatures_list = list(temperatures)
         seeds_list = list(seeds)
         if len(temperatures_list) != len(seeds_list):
@@ -174,6 +182,7 @@ class ProcessPool:
                     seed=int(seed),
                     ensemble_cls=ensemble_cls,
                     ensemble_kwargs=dict(extra_kwargs),
+                    calculator_cls=calculator_cls,
                 )
                 process = ctx.Process(
                     target=_worker,
@@ -195,12 +204,11 @@ class ProcessPool:
         except BaseException:
             self.shutdown()
             raise
-        self._ensemble_cls_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        self._ensemble_cls_fqn = class_fqn(ensemble_cls)
         self._ensemble_kwargs_hash = _compute_ensemble_kwargs_hash(
             ensemble_kwargs
         )
+        self._calculator_cls_fqn = class_fqn(calculator_cls)
 
     def _check_open(self) -> None:
         if not self._workers:
@@ -216,13 +224,18 @@ class ProcessPool:
         """SHA-256 hash of the ensemble kwargs forwarded to workers."""
         return self._ensemble_kwargs_hash
 
+    @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully-qualified name of the calculator class used by workers."""
+        return self._calculator_cls_fqn
+
     def _drain_remaining_replies(self, indices: list[int]) -> None:
         """Read pending replies on the given worker connections, ignoring contents."""
         for i in indices:
             _, conn = self._workers[i]
             try:
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
 
     def _recv_or_abort_attach(
@@ -569,7 +582,7 @@ class ProcessPool:
             try:
                 conn.send(("SHUTDOWN",))
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
             conn.close()
         for process, _ in self._workers:
@@ -779,6 +792,10 @@ class ProcessWangLandauPool:
             interactive-``__main__`` classes are not supported.
         ensemble_kwargs: extra kwargs forwarded to ensemble construction.
             Must be picklable for the spawn boundary.
+        calculator_cls: calculator class, constructed by every worker's
+            replica as ``calculator_cls(structure, cluster_expansion)``.
+            The same importability constraint as for ``ensemble_cls``
+            applies.
         flatness_mode: ``"per_walker"`` (published Vogel) or ``"pooled"``
             (default; halve when summed histogram is flat).
         merge_cadence: ``"at_halve"`` (default; Vogel cadence) or
@@ -812,6 +829,7 @@ class ProcessWangLandauPool:
             CoordinatedWangLandauEnsemble
         ),
         ensemble_kwargs: Mapping[str, Any] | None = None,
+        calculator_cls: type[BaseCalculator] = ClusterExpansionCalculator,
         flatness_mode: FlatnessMode = "pooled",
         merge_cadence: MergeCadence = "at_halve",
         recency_visits_per_bin: int = 1000,
@@ -823,6 +841,7 @@ class ProcessWangLandauPool:
         frozen_g: bool = False,
     ) -> None:
         _check_importable(ensemble_cls, kind="ensemble_cls")
+        _check_importable(calculator_cls, kind="calculator_cls")
         self._frozen_measurement: bool = frozen_measurement
         self._frozen_g: bool = frozen_g
         _validate_flatness_mode(flatness_mode)
@@ -934,6 +953,7 @@ class ProcessWangLandauPool:
                             dos_snapshot_ratio=self._dos_snapshot_ratio,
                             one_over_t_entry=self._one_over_t_entry,
                             frozen_g=frozen_g,
+                            calculator_cls=calculator_cls,
                         )
                         process = ctx.Process(
                             target=_wl_worker,
@@ -970,12 +990,11 @@ class ProcessWangLandauPool:
         except BaseException:
             self.shutdown()
             raise
-        self._ensemble_cls_fqn = (
-            f"{ensemble_cls.__module__}.{ensemble_cls.__qualname__}"
-        )
+        self._ensemble_cls_fqn = class_fqn(ensemble_cls)
         self._ensemble_kwargs_hash = _compute_ensemble_kwargs_hash(
             ensemble_kwargs
         )
+        self._calculator_cls_fqn = class_fqn(calculator_cls)
 
     def _check_open(self) -> None:
         if not self._slots:
@@ -992,6 +1011,11 @@ class ProcessWangLandauPool:
         return self._ensemble_cls_fqn
 
     @property
+    def calculator_cls_fqn(self) -> str:
+        """Fully-qualified name of the calculator class used by workers."""
+        return self._calculator_cls_fqn
+
+    @property
     def ensemble_kwargs_hash(self) -> str:
         """SHA-256 hash of the ensemble kwargs forwarded to workers."""
         return self._ensemble_kwargs_hash
@@ -1001,7 +1025,7 @@ class ProcessWangLandauPool:
         for conn in conns:
             try:
                 conn.recv()
-            except (EOFError, BrokenPipeError):
+            except (EOFError, ConnectionError):
                 pass
 
     def _recv_or_abort_attach(
@@ -1782,7 +1806,7 @@ class ProcessWangLandauPool:
                 try:
                     conn.send(("SHUTDOWN",))
                     conn.recv()
-                except (EOFError, BrokenPipeError):
+                except (EOFError, ConnectionError):
                     pass
                 conn.close()
         for slot in self._slots:
