@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.28.0] - 2026-12-22
+## [0.28.0] - 2026-12-23
 
 ### Added
 
@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proposes nothing were not counted, which shifts the density of states if the
   fraction of such steps varies with energy. A run resumed from an earlier
   checkpoint keeps the shift it has already accumulated. The
-  ``mchammer-moves`` 0.7.0 changelog describes how to correct existing results.
+  [mchammer-moves 0.7.0 changelog](https://github.com/bjmorgan/mchammer-moves/blob/v0.7.0/CHANGELOG.md)
+  describes when existing results can be corrected.
 
 ### Fixed
 
