@@ -34,6 +34,7 @@ from mchammer.observers.base_observer import (
     BaseObserver,
 )
 
+from .site_lists import install_deferred_site_lists
 from .wl_coordinator import (
     CoordinatorPlan,
     OneOverTEntry,
@@ -244,6 +245,10 @@ class WangLandauReplica:
     it back, so membership survives checkpoint round-trips.
     ``window_stats`` reports ``bins_visited`` from this set.
 
+    The ensemble's ``ConfigurationManager`` is replaced by a
+    ``DeferredSiteLists``, unless ``ensemble_cls`` provides a subclass of
+    its own.
+
     Args:
         cluster_expansion: icet ClusterExpansion defining the energy.
         atoms: starting structure. Its energy must lie inside the
@@ -363,6 +368,7 @@ class WangLandauReplica:
                 dos_snapshot_ratio=dos_snapshot_ratio,
                 **extra,
             )
+            install_deferred_site_lists(self._ensemble)
             self._rng_state = random.getstate()
         finally:
             random.setstate(caller_state)

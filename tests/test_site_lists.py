@@ -1,4 +1,4 @@
-"""`DeferredSiteLists` against icet's `ConfigurationManager`."""
+"""`DeferredSiteLists` against icet's `ConfigurationManager`, alone and in runs."""
 
 from __future__ import annotations
 
@@ -10,9 +10,21 @@ import numpy as np
 import pytest
 from ase.build import bulk
 from icet import ClusterSpace
+from mchammer.calculators import ClusterExpansionCalculator
 from mchammer.configuration_manager import ConfigurationManager, SwapNotPossibleError
+from mchammer_moves import (
+    CustomCanonicalEnsemble,
+    CustomWangLandauEnsemble,
+    PairSwap,
+    SitePermutation,
+)
 
+from mchammer_pt.contrib import CoordinatedCustomWangLandauEnsemble
+from mchammer_pt.replica import Replica
+from mchammer_pt.seeding import walk
 from mchammer_pt.site_lists import DeferredSiteLists, install_deferred_site_lists
+from mchammer_pt.wl_replica import WangLandauReplica
+from tests._site_list_helpers import checkpoint_state, stock_site_lists
 
 N_SITES = 128
 THREE_AND_THREE = [["Na", "K", "Li"], ["Cl", "Br", "I"]]
@@ -246,3 +258,94 @@ def test_install_leaves_another_configuration_manager_alone() -> None:
     install_deferred_site_lists(ensemble)
 
     assert ensemble.configuration is manager
+
+
+def _replica(
+    kind: str, ce: Any, atoms: Any, **kwargs: Any
+) -> Replica | WangLandauReplica:
+    """Build a canonical or an unbounded Wang-Landau replica."""
+    if kind == "canonical":
+        return Replica(ce, atoms, temperature=600.0, random_seed=0, **kwargs)
+    return WangLandauReplica(
+        ce,
+        atoms,
+        energy_spacing=0.1,
+        energy_limit_left=None,
+        energy_limit_right=None,
+        random_seed=0,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("kind", ["canonical", "wang_landau"])
+def test_replicas_use_deferred_site_lists(
+    kind: str, toy_ce: Any, toy_atoms: Any
+) -> None:
+    replica = _replica(kind, toy_ce, toy_atoms)
+    assert type(replica.ensemble.configuration) is DeferredSiteLists
+
+
+def test_confined_walk_uses_deferred_site_lists(
+    toy_ce: Any, toy_atoms: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used = []
+
+    class RecordingEnsemble(CustomWangLandauEnsemble):
+        def run(self, number_of_trial_steps: int) -> None:
+            used.append(type(self.configuration))
+            super().run(number_of_trial_steps)
+
+    monkeypatch.setattr(walk, "CustomWangLandauEnsemble", RecordingEnsemble)
+    walk.confined_walk(
+        toy_atoms,
+        ClusterExpansionCalculator(toy_atoms, toy_ce),
+        [(PairSwap(), 1.0)],
+        lo=None,
+        hi=None,
+        energy_spacing=0.1,
+        window_search_penalty=2.0,
+        n_steps=1,
+        seed=0,
+    )
+
+    assert used == [DeferredSiteLists]
+
+
+@pytest.mark.parametrize("kind", ["canonical", "wang_landau"])
+@pytest.mark.parametrize("moves", ["plain swaps", "with cell-wide moves"])
+def test_same_seed_run_matches_stock_lists(
+    kind: str,
+    moves: str,
+    toy_ce: Any,
+    toy_atoms: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The count of accepted trials restarts at each write of ensemble data.
+    ensemble_kwargs: dict[str, Any] = {"ensemble_data_write_interval": 10_000}
+    kwargs: dict[str, Any] = {"ensemble_kwargs": ensemble_kwargs}
+    if moves == "with cell-wide moves":
+        # One conventional cell along x is 3 x 3 x 4 = 36 sites. The sites are
+        # listed backwards, so that the order they are touched in matters.
+        n_sites = len(toy_atoms)
+        shift = {site: (site + 36) % n_sites for site in reversed(range(n_sites))}
+        ensemble_kwargs["moves"] = [(PairSwap(), 0.9), (SitePermutation([shift]), 0.1)]
+        kwargs["ensemble_cls"] = (
+            CustomCanonicalEnsemble
+            if kind == "canonical"
+            else CoordinatedCustomWangLandauEnsemble
+        )
+    with stock_site_lists(monkeypatch):
+        stock = _replica(kind, toy_ce, toy_atoms, **kwargs)
+    deferred = _replica(kind, toy_ce, toy_atoms, **kwargs)
+    assert type(stock.ensemble.configuration) is ConfigurationManager
+    assert type(deferred.ensemble.configuration) is DeferredSiteLists
+
+    for replica in (stock, deferred):
+        replica.advance(5000)
+
+    state = checkpoint_state(deferred)
+    assert state == checkpoint_state(stock)
+    assert state["accepted_trials"] > 100
+    if moves == "with cell-wide moves":
+        rates = deferred.ensemble.acceptance_rates()
+        assert rates["site_permutation"].accepted > 100

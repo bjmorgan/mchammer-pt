@@ -16,6 +16,8 @@ from ase import Atoms
 from mchammer.calculators.base_calculator import BaseCalculator
 from mchammer_moves import CustomWangLandauEnsemble, Move
 
+from ..site_lists import install_deferred_site_lists
+
 
 def _in_band(e: float, lo: float | None, hi: float | None) -> bool:
     """Whether energy ``e`` lies in ``[lo, hi]`` (``None`` = unbounded)."""
@@ -66,6 +68,7 @@ def confined_walk(
         random_seed=int(seed),
         dc_filename=None,
     )
+    install_deferred_site_lists(ens)
     ens.run(int(n_steps))
     if _in_band(float(ens._potential), lo, hi):
         return ens.structure

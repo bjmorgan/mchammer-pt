@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from mchammer_pt.wl import WangLandauParallelTempering
+from tests._site_list_helpers import checkpoint_states
 from tests._wl_fixtures import (
     distinct_in_window_pair,
     make_wl_atoms,
@@ -549,16 +550,9 @@ def test_wl_pt_checkpoint_round_trip_is_bit_identical(tmp_path):
     )
     pt_b.run(n_cycles=2)
 
-    # The bit-identical contract: configurations and energies after
-    # the split match the reference at the matching cycle.
-    np.testing.assert_array_equal(
-        pt_ref.pool.current_occupations(0),
-        pt_b.pool.current_occupations(0),
-    )
-    np.testing.assert_array_equal(
-        pt_ref.pool.current_occupations(1),
-        pt_b.pool.current_occupations(1),
-    )
+    # The bit-identical contract: everything a checkpoint holds, and the
+    # energies, match the reference at the matching cycle.
+    assert checkpoint_states(pt_b) == checkpoint_states(pt_ref)
     np.testing.assert_allclose(
         pt_ref.pool.current_energies(),
         pt_b.pool.current_energies(),
