@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.29.0] - 2026-12-24
 
 ### Added
 
@@ -54,7 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loop therefore never attempted the odd pairs, and a run resumed after an odd
   number of cycles did not match an uninterrupted one. Checkpoints now store
   the number of cycles completed; for older ones it is worked out from the
-  number of MC steps.
+  number of MC steps. A run made of several ``run()`` calls, or resumed, can
+  therefore give different results from earlier versions with the same seed.
 - ``completed_cycles`` counts the last cycle of a run whose walkers all
   converged part way through a block. It returned one too few.
 
