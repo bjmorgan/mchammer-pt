@@ -6,7 +6,8 @@ parallel tempering across a temperature ladder, and replica-exchange
 Wang-Landau (REWL) across an energy-window ladder, with optional
 multiple walkers per window.
 
-For an architecture overview, see [docs/architecture.md](docs/architecture.md).
+For an architecture overview, see
+[docs/architecture.md](https://github.com/bjmorgan/mchammer-pt/blob/main/docs/architecture.md).
 
 ## Why
 
@@ -60,6 +61,11 @@ that drives Wang-Landau's per-window convergence cost.
   directly.
 - Serial and multiprocessing backends, swappable via a single
   constructor argument.
+- `FastClusterExpansionCalculator` gives the same energies as icet's
+  `ClusterExpansionCalculator`, and is faster for cluster expansions with
+  many clusters and for moves that change many sites. Choose it with
+  `calculator_cls=`; see
+  [Faster energy calculations](#faster-energy-calculations).
 - Custom Monte Carlo moves: pass any `mchammer.CanonicalEnsemble`
   subclass via `ensemble_cls=`, with extra constructor arguments
   forwarded via `ensemble_kwargs=`. Custom `_do_trial_step` overrides
@@ -206,6 +212,18 @@ Spawn workers re-import the class by fully qualified name, so define
 the subclass in a `.py` module file rather than a Jupyter cell. See
 `examples/05_custom_ensemble.py` for a complete worked example.
 
+A move that reads the site lists in
+`self.configuration._sites_by_species` gets numpy arrays in supercells of
+400 sites or more, and Python lists in smaller ones. Treat the arrays as
+read-only, and do not join them with `+`, which adds arrays element by
+element. This joins either kind:
+
+```python
+import numpy as np
+
+sites = np.concatenate([np.asarray(s, dtype=int) for s in (sites_a, sites_b)])
+```
+
 ### Wang-Landau parallel tempering
 
 For Wang-Landau parallel tempering, build per-window starting
@@ -217,8 +235,8 @@ explicit `windows=` for non-uniform splits):
 from mchammer_pt import WangLandauParallelTempering
 
 # `per_window_atoms` is a list[Atoms], one per window, with each
-# entry's energy in the corresponding window. Generating these
-# is the user's responsibility — typically a short pilot MC run.
+# entry's energy in the corresponding window, for example from a
+# short pilot MC run.
 pt = WangLandauParallelTempering.from_bin_count(
     cluster_expansion=ce,
     atoms=per_window_atoms,
@@ -232,6 +250,43 @@ pt = WangLandauParallelTempering.from_bin_count(
 )
 pt.run(n_cycles=500)
 ```
+
+`seed_window_configs` (needs the `custom-moves` extra) generates
+starting configurations for windows with explicit energy edges. It
+returns a list of configurations for each window, one per walker:
+
+```python
+from mchammer_moves import PairSwap
+from mchammer_pt import WangLandauParallelTempering, seed_window_configs
+
+windows = [(None, -8.0), (-16.0, None)]
+walkers = [2, 2]
+
+# `ground_state` is an Atoms; `random_fill(seed)` returns an Atoms with
+# the same sites and composition and the species placed at random.
+configs = seed_window_configs(
+    ce,
+    moves=[(PairSwap(sublattice_index=0), 1.0)],
+    windows=windows,
+    counts=walkers,
+    energy_spacing=1.0,
+    bottom_anchor=ground_state,
+    random_fill=random_fill,
+    random_seed=0,
+)
+pt = WangLandauParallelTempering(
+    cluster_expansion=ce,
+    atoms=configs,
+    windows=windows,
+    n_walkers_per_window=walkers,
+    energy_spacing=1.0,
+    block_size=len(ground_state) * 1000,
+    random_seed=0,
+)
+```
+
+`seed_window_configs` starts worker processes, so in a script call it under
+`if __name__ == "__main__":`.
 
 `pt.run(...)` exits early once every replica reports `converged`.
 `WangLandauParallelTempering.process_pool(...)` spawns one OS
@@ -270,52 +325,57 @@ to validate the recovered DOS against ground truth (e.g. by
 brute-force enumeration on a small case, or against an analytic
 result) before trusting downstream thermodynamic averages.
 
-#### Faster energy calculations
+### Faster energy calculations
 
 `FastClusterExpansionCalculator` reads energies from lookup tables. It
 gives the same energies as icet's `ClusterExpansionCalculator`, to
 within rounding, for cluster expansions with any number of species.
-icet's calculator is the default. Use the fast one when energy
-evaluations limit a run, as with moves that change many sites. On a
-laptop, a Wang-Landau step on a 23,328-site supercell with mostly
-multi-site moves takes 38 us, against 140 us with icet's calculator.
-
-Choose it with `calculator_cls=`:
+icet's calculator is the default. Choose the fast one with
+`calculator_cls=`:
 
 ```python
-from mchammer_pt import FastClusterExpansionCalculator
+from mchammer_pt import CanonicalParallelTempering, FastClusterExpansionCalculator
 
-pt = WangLandauParallelTempering.from_bin_count(
+pt = CanonicalParallelTempering(
     cluster_expansion=ce,
-    atoms=per_window_atoms,
-    n_bins=4,
-    energy_spacing=1.0,
-    minimum_energy=-32.0,
-    maximum_energy=32.0,
-    overlap=4,
-    block_size=len(per_window_atoms[0]) * 1000,
+    atoms=atoms,
+    temperatures=[200, 400, 800, 1600],
+    block_size=1000,
     random_seed=0,
     calculator_cls=FastClusterExpansionCalculator,
 )
-pt.run(n_cycles=500)
-pt.save_checkpoint("rewl.h5")
+pt.run(n_cycles=200)
+pt.save_checkpoint("pt.h5")
 ```
 
-Pass it again on each resume, which otherwise uses icet's calculator. A
-checkpoint written with either calculator can be resumed with the other,
-with a `UserWarning` naming both:
+`WangLandauParallelTempering`, the `process_pool` constructors of both
+orchestrators and `seed_window_configs` take the same argument.
+
+The gain grows with the number of clusters in the expansion and the
+number of sites each move changes. Times per Monte Carlo step on a laptop:
+
+| Run | icet | Fast |
+|---|---|---|
+| Canonical swaps, 2,048 sites, 8 orbits | 16 us | 15 us |
+| Canonical swaps, 2,048 sites, 54 orbits | 99 us | 41 us |
+| Wang-Landau, 23,328 sites, mostly multi-site moves | 140 us | 38 us |
+
+The fast calculator uses about 60 to 70 MB more memory per process.
+
+Pass `calculator_cls=` again on each resume, which otherwise uses icet's
+calculator. A checkpoint written with either calculator can be resumed
+with the other, with a `UserWarning` naming both:
 
 ```python
-pt = WangLandauParallelTempering.resume(
-    "rewl.h5",
+pt = CanonicalParallelTempering.resume(
+    "pt.h5",
     cluster_expansion=ce,
     calculator_cls=FastClusterExpansionCalculator,
 )
-pt.run(n_cycles=500)
+pt.run(n_cycles=200)
 ```
 
-`CanonicalParallelTempering` and `seed_window_configs` take the same
-argument. Canonical runs with the two calculators and the same seed can
+Canonical runs with the two calculators and the same seed can
 differ: a proposed change of exactly zero energy may be computed as a
 tiny positive or negative number by either calculator, which decides
 whether a random number is drawn. Both runs sample the same
@@ -339,6 +399,9 @@ affect them unless an energy lies on a bin edge.
 - `examples/09_dos_postprocessing.py` — stitching REWL output into
   a single ln g(E) and reweighting onto a canonical temperature
   grid via `mchammer_pt.analysis.dos`.
+- `examples/10_observable_measurement.py` — measuring an observable
+  with the density of states held fixed, then reweighting it onto a
+  temperature grid.
 
 ## License
 
