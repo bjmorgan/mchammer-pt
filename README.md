@@ -219,6 +219,8 @@ read-only, and do not join them with `+`, which adds arrays element by
 element. This joins either kind:
 
 ```python
+import numpy as np
+
 sites = np.concatenate([np.asarray(s, dtype=int) for s in (sites_a, sites_b)])
 ```
 
@@ -233,9 +235,8 @@ explicit `windows=` for non-uniform splits):
 from mchammer_pt import WangLandauParallelTempering
 
 # `per_window_atoms` is a list[Atoms], one per window, with each
-# entry's energy in the corresponding window. Generate these with
-# `mchammer_pt.seed_window_configs` (needs the `custom-moves` extra)
-# or your own short pilot MC run.
+# entry's energy in the corresponding window, for example from a
+# short pilot MC run.
 pt = WangLandauParallelTempering.from_bin_count(
     cluster_expansion=ce,
     atoms=per_window_atoms,
@@ -249,6 +250,43 @@ pt = WangLandauParallelTempering.from_bin_count(
 )
 pt.run(n_cycles=500)
 ```
+
+`seed_window_configs` (needs the `custom-moves` extra) generates
+starting configurations for windows with explicit energy edges. It
+returns a list of configurations for each window, one per walker:
+
+```python
+from mchammer_moves import PairSwap
+from mchammer_pt import WangLandauParallelTempering, seed_window_configs
+
+windows = [(None, -8.0), (-16.0, None)]
+walkers = [2, 2]
+
+# `ground_state` is an Atoms; `random_fill(seed)` returns an Atoms with
+# the same sites and composition and the species placed at random.
+configs = seed_window_configs(
+    ce,
+    moves=[(PairSwap(sublattice_index=0), 1.0)],
+    windows=windows,
+    counts=walkers,
+    energy_spacing=1.0,
+    bottom_anchor=ground_state,
+    random_fill=random_fill,
+    random_seed=0,
+)
+pt = WangLandauParallelTempering(
+    cluster_expansion=ce,
+    atoms=configs,
+    windows=windows,
+    n_walkers_per_window=walkers,
+    energy_spacing=1.0,
+    block_size=len(ground_state) * 1000,
+    random_seed=0,
+)
+```
+
+`seed_window_configs` starts worker processes, so in a script call it under
+`if __name__ == "__main__":`.
 
 `pt.run(...)` exits early once every replica reports `converged`.
 `WangLandauParallelTempering.process_pool(...)` spawns one OS
