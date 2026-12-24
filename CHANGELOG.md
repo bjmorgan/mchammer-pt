@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Checkpoints record the name of the calculator class. Resuming with a
   different one gives a ``UserWarning``.
 - ``numba`` is a new dependency.
+- The package ships its type annotations (``py.typed``), so type checkers use
+  them in code that imports it.
 
 ### Changed
 

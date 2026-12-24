@@ -30,6 +30,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
 ]
 
 [project.optional-dependencies]
@@ -54,6 +55,9 @@ mchammer-pt-reassemble = "mchammer_pt.cli.reassemble:main"
 
 [tool.setuptools.packages.find]
 include = ["mchammer_pt*"]
+
+[tool.setuptools.package-data]
+mchammer_pt = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
