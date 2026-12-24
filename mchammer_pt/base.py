@@ -16,7 +16,7 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Self
 
 import numpy as np
 from ase import Atoms
@@ -84,7 +84,7 @@ class BaseParallelTempering(ABC):
 
     # --- public API ----
 
-    def __enter__(self) -> BaseParallelTempering:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(

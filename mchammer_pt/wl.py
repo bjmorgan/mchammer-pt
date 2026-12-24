@@ -506,6 +506,11 @@ class WangLandauParallelTempering(BaseParallelTempering):
         self._calculator_cls_fqn = pool.calculator_cls_fqn
 
     @property
+    def pool(self) -> WangLandauPool:
+        """The underlying pool, with one slot per window."""
+        return self._pool
+
+    @property
     def windows(self) -> list[tuple[float | None, float | None]]:
         return list(self._windows)
 

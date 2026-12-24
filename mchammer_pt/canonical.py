@@ -86,6 +86,8 @@ class CanonicalParallelTempering(BaseParallelTempering):
             supplied directly.
     """
 
+    _pool: CanonicalPool  # narrow from ReplicaPool
+
     def __init__(
         self,
         cluster_expansion: ClusterExpansion,
@@ -222,6 +224,11 @@ class CanonicalParallelTempering(BaseParallelTempering):
             or _compute_ensemble_kwargs_hash(ensemble_kwargs)
         )
         self._calculator_cls_fqn = pool.calculator_cls_fqn
+
+    @property
+    def pool(self) -> CanonicalPool:
+        """The underlying replica pool."""
+        return self._pool
 
     @property
     def temperatures(self) -> np.ndarray:
